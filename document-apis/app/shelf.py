@@ -47,7 +47,10 @@ class UpdateBook(BaseModel):
 # ---------- helpers ----------
 
 def _store() -> db.Store:
-    s = db.get_store()
+    try:
+        s = db.get_store()
+    except db.StoreUnavailable:
+        raise HTTPException(503, "Saved lists are having trouble reaching their database. Please try again in a few minutes.")
     if s is None:
         raise HTTPException(503, "Saved lists aren't switched on for this server yet.")
     return s

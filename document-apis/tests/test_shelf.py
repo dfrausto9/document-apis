@@ -115,3 +115,20 @@ def test_plan_limits():
 def test_unknown_plan_counts_as_basic():
     j = client.get("/shelf", headers={"X-RapidAPI-User": "x", "X-RapidAPI-Subscription": "weird"}).json()
     assert j["plan"] == "BASIC"
+
+
+def test_bad_database_login_fails_fast_and_waits(monkeypatch):
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise RuntimeError('FATAL:  password authentication failed for user "postgres"')
+
+    shelf_store.set_store(None)
+    monkeypatch.setattr(shelf_store, "_failed_at", 0.0)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:wrong@example.invalid/db")
+    monkeypatch.setattr(shelf_store.Store, "__init__", boom)
+    r = client.get("/shelf", headers=DANI)
+    assert r.status_code == 503 and "database" in r.json()["detail"]
+    assert client.get("/shelf", headers=DANI).status_code == 503
+    assert len(calls) == 1  # no second login attempt during the wait
