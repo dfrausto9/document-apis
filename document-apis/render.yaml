@@ -11,5 +11,7 @@ services:
         value: 3.12.7
       - key: RAPIDAPI_PROXY_SECRET
         sync: false
+      - key: DATABASE_URL
+        sync: false
       - key: CONTACT_EMAIL
         sync: false
