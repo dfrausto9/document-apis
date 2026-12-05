@@ -5,9 +5,11 @@ Local runs and tests can use SQLite (SHELF_SQLITE_PATH, or ":memory:").
 The SQL is written once and works on both.
 """
 import json
+import logging
 import os
 import sqlite3
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -43,6 +45,8 @@ SCHEMA = [
     "CREATE INDEX IF NOT EXISTS bookshelf_items_list ON bookshelf_items (list_id)",
 ]
 
+log = logging.getLogger("bookfinder.shelf")
+
 ITEM_COLS = "id, list_id, book_id, title, authors, source, kind, cover, read_online, status, notes, page, added_at, updated_at"
 
 
@@ -63,10 +67,15 @@ class Store:
         if kind == "sqlite":
             self._conn = sqlite3.connect(target, check_same_thread=False)
         else:
+            import psycopg
             from psycopg_pool import ConnectionPool
+            # One quick test login first, so a wrong password fails once instead of the pool
+            # retrying in the background (Supabase blocks logins after repeated failures).
+            psycopg.connect(target, connect_timeout=8).close()
             # prepare_threshold=None keeps it working behind Supabase's connection pooler
-            self._pool = ConnectionPool(target, min_size=1, max_size=4, open=True,
+            self._pool = ConnectionPool(target, min_size=1, max_size=4, open=False, timeout=15,
                                         kwargs={"prepare_threshold": None})
+            self._pool.open(wait=True, timeout=15)
         self.run_many(SCHEMA)
 
     def _sql(self, sql: str) -> str:
@@ -106,16 +115,31 @@ def item_out(row: dict) -> dict:
 
 
 _store: Store | None = None
+_failed_at = 0.0
+RETRY_AFTER = 300  # after a failed login, wait 5 minutes before trying the database again
+
+
+class StoreUnavailable(Exception):
+    """The database is set up but can't be reached or logged into right now."""
 
 
 def get_store() -> Store | None:
-    """The shelf's database, opened on first use. None when no database is set up."""
-    global _store
+    """The shelf's database, opened on first use. None when no database is set up.
+    Raises StoreUnavailable when one is set up but the login fails."""
+    global _store, _failed_at
     if _store is None:
         url = os.getenv("DATABASE_URL", "").strip()
         path = os.getenv("SHELF_SQLITE_PATH", "").strip()
         if url:
-            _store = Store("postgres", url)
+            if time.time() - _failed_at < RETRY_AFTER:
+                raise StoreUnavailable("recent login failure")
+            try:
+                _store = Store("postgres", url)
+            except Exception as e:
+                _failed_at = time.time()
+                # log the reason only: never the connection string, which holds the password
+                log.error("Shelf database unavailable: %s", str(e).splitlines()[0][:300])
+                raise StoreUnavailable(str(e)) from None
         elif path:
             _store = Store("sqlite", path)
     return _store
