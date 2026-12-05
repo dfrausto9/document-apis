@@ -1,7 +1,7 @@
 # Document APIs
 
 One server for three document APIs (each its own RapidAPI listing):
-1. **Public Domain Book Finder**: `/search`, `/book/{id}`, `/read/{id}`
+1. **Public Domain Book Finder**: `/search`, `/book/{id}`, `/read/{id}`, plus saved lists at `/shelf`
 2. **Clean PDF Reader**: `/pdf/read`, `/pdf/chapters`, `/pdf/info`
 3. **Doc Summarizer**: `/summarize/text`, `/summarize/url`, `/summarize/file`
 
@@ -37,6 +37,32 @@ Gives the details and every free format for one book. Example ids: `gutenberg:21
 ### `GET /read/{id}?page=1&words_per_page=900`
 The clean reader, for Project Gutenberg books. It removes the license header and footer, re-joins the broken line wraps into real paragraphs, lists the chapters, and serves the book a page at a time.
 
+### Saved lists (`/shelf`)
+Each RapidAPI user gets their own shelf. RapidAPI tells the server who is calling (`X-RapidAPI-User`)
+and which plan they're on (`X-RapidAPI-Subscription`), so there's no extra sign-up or login.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /shelf` | Your lists, book counts, books by status, and your plan's limits |
+| `POST /shelf/lists` | Make a list: `{"name": "Summer reading"}` |
+| `GET /shelf/lists/{list_id}?status=reading` | One list and its books (status filter optional) |
+| `PATCH /shelf/lists/{list_id}` | Rename a list: `{"name": "..."}` |
+| `DELETE /shelf/lists/{list_id}` | Delete a list and the books in it |
+| `POST /shelf/books` | Save a book: `{"book_id": "gutenberg:216", "list_id": "...", "status": "want_to_read", "notes": "..."}`. Leave out `list_id` to save to "My Shelf" |
+| `GET /shelf/books?status=reading` | Every saved book across all lists |
+| `PATCH /shelf/books/{saved_id}` | Update `status`, `notes`, `page` (where you left off in `/read`) or move it with `list_id` |
+| `DELETE /shelf/books/{saved_id}` | Take a book off your shelf |
+
+Statuses: `want_to_read`, `reading`, `finished`. Only real public-domain books can be saved
+(the id is checked the same way `/book/{id}` checks it), and each saved book keeps its title,
+authors, cover and read/listen link, so lists load without calling the libraries again.
+
+| Plan | Lists | Saved books |
+|---|---|---|
+| Basic (free) | 3 | 30 |
+| Pro | 9 | 300 |
+| Ultra / Mega | 99 | 9,999 |
+
 ## Doc Summarizer API
 
 Summarize any text, web page or PDF. It picks the most important sentences straight from the
@@ -65,4 +91,6 @@ uvicorn app.main:app --reload
 
 ## Environment variables
 - `RAPIDAPI_PROXY_SECRET`: when set, only requests coming through RapidAPI are accepted (`/health` stays open).
+- `DATABASE_URL`: Postgres connection string for saved lists (e.g. Supabase's Session pooler string). Without it, `/shelf` answers 503 and everything else works as before.
+- `SHELF_SQLITE_PATH`: local alternative to `DATABASE_URL` for trying the shelf on your own computer.
 - `CONTACT_EMAIL`: added to the User-Agent, which Open Library asks for.
