@@ -28,17 +28,25 @@ def _plan(sub: str | None) -> str:
     return _limits(sub)[0]
 
 
+CATALOG_BUSY = "Project Gutenberg isn't answering right now, so picks can't be checked. Please try again in a few minutes."
+
+
 async def _public_domain_picks(ranked, want: int) -> list[tuple[int, float, list[str]]]:
-    """Keep only titles Gutenberg confirms are public domain in the USA, checked a few at a time."""
-    out = []
+    """Keep only titles Gutenberg confirms are public domain in the USA, checked a few at a time.
+    Raises 503 when Gutenberg is down and nothing could be confirmed, instead of an empty list."""
+    out, failed = [], 0
     async with sources.client() as http:
         for i in range(0, min(len(ranked), MAX_RDF_CHECKS), 6):
             batch = ranked[i:i + 6]
             checks = await asyncio.gather(*(gutenberg.is_public_domain(http, g) for g, _, _ in batch),
                                           return_exceptions=True)
             out += [r for r, ok in zip(batch, checks) if ok is True]
+            failed += sum(1 for ok in checks if isinstance(ok, Exception))
             if len(out) >= want:
                 break
+    if not out and failed:
+        log.warning("public-domain checks failed for %d candidates", failed)
+        raise HTTPException(503, CATALOG_BUSY)
     return out[:want]
 
 
@@ -54,11 +62,17 @@ def _card(gid: int, score: float, shared: list[str], because: str | None = None)
     return card
 
 
-async def _tags_for(book_id: str) -> tuple[set[str], int | None, str, str]:
-    """(tags, gutenberg id or None, title, language) for any book id."""
+async def _tags_for(book_id: str, offline: bool = False) -> tuple[set[str], int | None, str, str]:
+    """(tags, gutenberg id or None, title, language) for any book id.
+    offline: for Gutenberg books, use the catalog already in memory and skip the website."""
     from .main import _lookup, _split_id
 
     src, raw = _split_id(book_id)
+    if offline and src == "gutenberg" and raw.isdigit():
+        b = gutenberg.get(int(raw))
+        if b:
+            lang = sources.lang_code((b[2] or "en").split(";")[0]) or "en"
+            return recommend.book_tags(b), int(raw), b[1], lang
     info = await _lookup(src, raw)
     lang = (info.get("languages") or ["en"])[0]
     lang = sources.lang_code(lang) or "en"
@@ -179,10 +193,12 @@ async def read_next(
     saved_titles = {recommend.norm_title(r["title"]) for r in rows}
     seeds = rows[:12]  # the 12 most recently touched books
     totals: dict[int, list] = {}
+    unreachable = 0
     for r in seeds:
         try:
-            tags, gid, title, lang = await _tags_for(r["book_id"])
-        except HTTPException:
+            tags, gid, title, lang = await _tags_for(r["book_id"], offline=True)
+        except HTTPException as e:
+            unreachable += e.status_code == 503
             continue
         weight = 2.0 if r["status"] in ("reading", "finished") else 1.0
         for g, score, shared in await asyncio.to_thread(
@@ -193,6 +209,8 @@ async def read_next(
             cur[0] += score * weight
             if score * weight > cur[3]:  # explain with the seed that matched best
                 cur[1], cur[2], cur[3] = shared, r["title"], score * weight
+    if not totals and unreachable:
+        raise HTTPException(503, "The libraries your saved books come from aren't answering right now. Please try again in a few minutes.")
     ranked = sorted(((g, round(v[0], 2), v[1]) for g, v in totals.items()), key=lambda x: -x[1])
     picks = await _public_domain_picks(ranked, 9)
     because = {g: totals[g][2] for g, _, _ in picks}
