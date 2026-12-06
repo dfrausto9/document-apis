@@ -62,7 +62,7 @@ def _haystack(s: str) -> str:
 
 def parse_catalog(text: str) -> list[tuple]:
     """Keep each book as one compact tuple; people and subjects are parsed only for results.
-    (gid, title, languages, authors_raw, subjects_raw, title_hay, people_hay, topics_hay)"""
+    (gid, title, languages, authors_raw, subjects_raw, title_hay, people_hay, topics_hay, shelves_raw)"""
     books = []
     for row in csv.DictReader(io.StringIO(text)):
         if (row.get("Type") or "").strip() != "Text":
@@ -85,6 +85,7 @@ def parse_catalog(text: str) -> list[tuple]:
             _haystack(title),
             _haystack(people_words),
             _haystack(topics),
+            row.get("Bookshelves") or "",
         ))
     return books
 
@@ -115,6 +116,14 @@ async def load_catalog(http: httpx.AsyncClient, force: bool = False) -> None:
             raise RuntimeError(f"Gutenberg catalog unavailable ({last})")
 
 
+def loaded_at() -> float:
+    return _loaded_at
+
+
+def all_books() -> list[tuple]:
+    return _books
+
+
 def catalog_size() -> int:
     return len(_books)
 
@@ -124,7 +133,7 @@ def _has(hay: str, w: str) -> bool:
 
 
 def _score(b: tuple, q: list[str], a: list[str]) -> int:
-    _, title, _, _, _, t_hay, p_hay, s_hay = b
+    _, title, _, _, _, t_hay, p_hay, s_hay = b[:8]
     if a and not all(_has(p_hay, w) for w in a):
         return 0
     if not q:
@@ -142,7 +151,7 @@ def _score(b: tuple, q: list[str], a: list[str]) -> int:
 def _near_score(b: tuple, q: list[str], a: list[str]) -> int:
     """Looser match for old spellings: all but one search word in the title or author
     ("tao te ching" finds "The Tao Teh King"). Only used when nothing matches exactly."""
-    _, _, _, _, _, t_hay, p_hay, _ = b
+    _, _, _, _, _, t_hay, p_hay, _ = b[:8]
     if a and not all(_has(p_hay, w) for w in a):
         return 0
     hits = sum(_has(t_hay, w) or _has(p_hay, w) for w in q)

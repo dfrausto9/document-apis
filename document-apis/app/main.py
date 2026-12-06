@@ -20,6 +20,7 @@ from .textclean import clean_book
 from .pdf_reader import router as pdf_router
 from .summarizer import router as summarize_router
 from .shelf import router as shelf_router
+from .recommend_api import router as recommend_router
 
 app = FastAPI(
     title="Public Domain Book Finder",
@@ -31,6 +32,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "P
 app.include_router(pdf_router)
 app.include_router(summarize_router)
 app.include_router(shelf_router)
+app.include_router(recommend_router)
 
 log = logging.getLogger("bookfinder")
 logging.basicConfig(level=logging.INFO)
@@ -129,6 +131,8 @@ async def root():
             "/book/{id}": "Details and every free format for one book, e.g. /book/gutenberg:216",
             "/read/{id}": "Clean, ad-free reading pages, e.g. /read/gutenberg:216?page=1",
             "/shelf": "Your saved lists: /shelf, /shelf/lists, /shelf/books",
+            "/recommend/{id}": "Books like this one, e.g. /recommend/gutenberg:216",
+            "/shelf/recommendations": "Read next: picks based on your shelf",
             "/pdf/read, /pdf/chapters, /pdf/info": "Clean PDF Reader",
             "/summarize/text, /summarize/url, /summarize/file": "Doc Summarizer",
         },
