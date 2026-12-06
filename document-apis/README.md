@@ -1,7 +1,7 @@
 # Document APIs
 
 One server for three document APIs (each its own RapidAPI listing):
-1. **Public Domain Book Finder**: `/search`, `/book/{id}`, `/read/{id}`, plus saved lists at `/shelf`
+1. **Public Domain Book Finder**: `/search`, `/book/{id}`, `/read/{id}`, saved lists at `/shelf` and recommendations at `/recommend`
 2. **Clean PDF Reader**: `/pdf/read`, `/pdf/chapters`, `/pdf/info`
 3. **Doc Summarizer**: `/summarize/text`, `/summarize/url`, `/summarize/file`
 
@@ -78,6 +78,23 @@ authors, cover and read/listen link, so lists load without calling the libraries
 | Basic (free) | 3 | 30 |
 | Pro | 9 | 300 |
 | Ultra | 99 | 9,999 |
+
+### Recommendations
+| Endpoint | What it does |
+|---|---|
+| `GET /recommend/{id}` | Books like this one: same author, subjects and bookshelves, with rare matches counting most. Also "readers also saved" and the LibriVox audiobook of the same title when there is one |
+| `GET /shelf/recommendations` | Read next: picks based on the books on your shelf (reading and finished count double), skipping what you already saved. Add `?save_as_list=true` to save them as a "Recommended for you" list |
+
+Each pick has a `why` ("Same author; both about Taoism") and, for read-next, `because_you_saved`.
+"Readers also saved" uses anonymous counts and only shows a book once at least 3 different readers saved both.
+
+| Plan | Picks per list | Readers also saved | Save picks as a list |
+|---|---|---|---|
+| Basic (free) | 3 | Locked (shows how many are waiting) | Locked |
+| Pro | 6 | ✅ | ✅ |
+| Ultra | 9 | ✅ | ✅ |
+
+On Basic, responses include an `upgrade` note saying how many more picks Pro would show.
 
 ## Doc Summarizer API
 
