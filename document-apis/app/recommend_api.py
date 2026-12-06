@@ -157,6 +157,7 @@ async def _ensure_catalog():
 @router.get("/shelf/recommendations")
 async def read_next(
     save_as_list: bool = Query(False, description=f"Pro and Ultra: also save the picks as a '{REC_LIST}' list"),
+    same_language: bool = Query(True, description="Only suggest books in the language of the saved book that led to each pick"),
     x_rapidapi_user: str | None = Header(None),
     x_rapidapi_subscription: str | None = Header(None),
 ):
@@ -180,12 +181,12 @@ async def read_next(
     totals: dict[int, list] = {}
     for r in seeds:
         try:
-            tags, gid, title, _ = await _tags_for(r["book_id"])
+            tags, gid, title, lang = await _tags_for(r["book_id"])
         except HTTPException:
             continue
         weight = 2.0 if r["status"] in ("reading", "finished") else 1.0
         for g, score, shared in await asyncio.to_thread(
-                recommend.similar, tags, set(), saved_titles, None, 25):
+                recommend.similar, tags, set(), saved_titles, lang if same_language else None, 25):
             if f"gutenberg:{g}" in saved_ids:
                 continue
             cur = totals.setdefault(g, [0.0, shared, r["title"], 0.0])

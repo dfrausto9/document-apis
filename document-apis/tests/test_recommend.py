@@ -35,7 +35,8 @@ ROWS = [
 ]
 CATALOG = "Text#,Type,Issued,Title,Language,Authors,Subjects,LoCC,Bookshelves\n" + "".join(
     f'{g},Text,2001-01-01,"{t}",en,"{a}","{s}",B,"{b}"\n' for g, t, a, s, b in ROWS
-) + "".join(f'{5000+i},Text,2010-01-01,Filler {i},fr,"Nobody, A",Fiction,,\n' for i in range(1100))
+) + '7337,Text,2001-01-01,"Tao Te King",fr,"Laozi","Taoism; Philosophy, Chinese",B,"Category: Philosophy & Ethics"\n' \
+  + "".join(f'{5000+i},Text,2010-01-01,Filler {i},fr,"Nobody, A",Fiction,,\n' for i in range(1100))
 
 PD = "<rdf><dcterms:rights>Public domain in the USA.</dcterms:rights></rdf>"
 CR = "<rdf><dcterms:rights>Copyrighted.</dcterms:rights></rdf>"
@@ -130,6 +131,16 @@ def test_read_next_from_shelf():
     assert set(ids[:2]) == {"gutenberg:158", "gutenberg:105"}
     assert j["picks"][0]["because_you_saved"] == "Pride and Prejudice"
     assert len(ids) <= 3
+
+
+@respx.mock
+def test_read_next_same_language():
+    mock_sources(respx)
+    client.post("/shelf/books", json={"book_id": "gutenberg:216"}, headers=plan("PRO"))
+    ids = [p["id"] for p in client.get("/shelf/recommendations", headers=plan("PRO")).json()["picks"]]
+    assert ids and "gutenberg:7337" not in ids  # French edition left out by default
+    j = client.get("/shelf/recommendations", params={"same_language": False}, headers=plan("PRO")).json()
+    assert "gutenberg:7337" in [p["id"] for p in j["picks"]]
 
 
 @respx.mock
