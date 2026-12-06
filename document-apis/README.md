@@ -5,6 +5,22 @@ One server for three document APIs (each its own RapidAPI listing):
 2. **Clean PDF Reader**: `/pdf/read`, `/pdf/chapters`, `/pdf/info`
 3. **Doc Summarizer**: `/summarize/text`, `/summarize/url`, `/summarize/file`
 
+## Latest update: saved lists (December 2026)
+
+The Public Domain Book Finder now has a **shelf**: your own saved reading lists, kept between visits.
+
+**What's new**
+- **Save any book** from a search with one call. With no list chosen, it goes to "My Shelf".
+- **Make your own lists**, like "Summer reading" or "Audiobooks for the drive", and rename or delete them.
+- **Track your reading**: mark each book `want_to_read`, `reading` or `finished`, add notes, and save the page you stopped at in `/read`.
+- **Move books** between lists, and see everything you're reading across all lists in one call.
+- **No sign-up**: your RapidAPI account is your shelf. Each person only ever sees their own.
+- **Limits by plan**: Basic 3 lists / 30 books, Pro 9 lists / 300 books, Ultra 99 lists / 9,999 books.
+
+New endpoints: `GET /shelf`, `POST /shelf/lists`, `GET` / `PATCH` / `DELETE /shelf/lists/{list_id}`,
+`POST /shelf/books`, `GET /shelf/books`, `PATCH` / `DELETE /shelf/books/{saved_id}`. Details are in
+[Saved lists](#saved-lists-shelf) below.
+
 ## Public Domain Book Finder API
 
 Search **3 free, legal libraries at once** and read public-domain books as clean text. No ads, pop-ups or sign-in.
@@ -61,7 +77,7 @@ authors, cover and read/listen link, so lists load without calling the libraries
 |---|---|---|
 | Basic (free) | 3 | 30 |
 | Pro | 9 | 300 |
-| Ultra / Mega | 99 | 9,999 |
+| Ultra | 99 | 9,999 |
 
 ## Doc Summarizer API
 
