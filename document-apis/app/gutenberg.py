@@ -173,15 +173,46 @@ def get(gid: int) -> tuple | None:
     return _by_id.get(gid)
 
 
+RECHECK_COPYRIGHTED = 30 * 24 * 3600  # a copyrighted book can enter the public domain on Jan 1
+
+
+def _fresh(ok: bool, checked_at: float) -> bool:
+    """Public domain never expires; a 'copyrighted' answer is asked again after 30 days."""
+    return ok or time.time() - checked_at < RECHECK_COPYRIGHTED
+
+
 async def is_public_domain(http: httpx.AsyncClient, gid: int) -> bool:
+    """Gutenberg's own answer, remembered in memory and in the database,
+    so Gutenberg being slow or down doesn't stop books we've already checked."""
+    from . import shelf_store  # imported here: shelf_store must not depend on this module
+
     hit = _rights.get(gid)
-    if hit and time.time() - hit[0] < 7 * 24 * 3600:
+    if hit and _fresh(hit[1], hit[0]):
         return hit[1]
-    r = await http.get(f"{PG}/cache/epub/{gid}/pg{gid}.rdf")
-    r.raise_for_status()
+    saved = await asyncio.to_thread(shelf_store.load_rights, gid)
+    stale = None
+    if saved:
+        ok, checked = saved
+        try:
+            from datetime import datetime
+            at = datetime.fromisoformat(checked).timestamp()
+        except ValueError:
+            at = 0.0
+        if _fresh(ok, at):
+            _rights[gid] = (at, ok)
+            return ok
+        stale = ok
+    try:
+        r = await http.get(f"{PG}/cache/epub/{gid}/pg{gid}.rdf")
+        r.raise_for_status()
+    except httpx.HTTPError:
+        if stale is not None:  # Gutenberg is down: an old answer beats none
+            return stale
+        raise
     m = re.search(r"<dcterms:rights>(.*?)</dcterms:rights>", r.text, re.S)
     ok = bool(m and "public domain" in m.group(1).lower())
     _rights[gid] = (time.time(), ok)
+    await asyncio.to_thread(shelf_store.save_rights, gid, ok)
     return ok
 
 

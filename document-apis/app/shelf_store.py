@@ -40,6 +40,13 @@ SCHEMA = [
         updated_at TEXT NOT NULL,
         UNIQUE (list_id, book_id)
     )""",
+    # Gutenberg's public-domain answer for each book, so a Gutenberg outage or a restart
+    # doesn't mean asking again. public_domain is 1 or 0.
+    """CREATE TABLE IF NOT EXISTS book_rights (
+        gid INTEGER PRIMARY KEY,
+        public_domain INTEGER NOT NULL,
+        checked_at TEXT NOT NULL
+    )""",
     "CREATE INDEX IF NOT EXISTS bookshelf_lists_user ON bookshelf_lists (user_id)",
     "CREATE INDEX IF NOT EXISTS bookshelf_items_user ON bookshelf_items (user_id)",
     "CREATE INDEX IF NOT EXISTS bookshelf_items_list ON bookshelf_items (list_id)",
@@ -143,6 +150,40 @@ def get_store() -> Store | None:
         elif path:
             _store = Store("sqlite", path)
     return _store
+
+
+def _rights_store() -> Store | None:
+    try:
+        return get_store()
+    except StoreUnavailable:
+        return None
+
+
+def load_rights(gid: int) -> tuple[bool, str] | None:
+    """(public_domain, checked_at) saved for a Gutenberg book, or None. Never raises."""
+    s = _rights_store()
+    if s is None:
+        return None
+    try:
+        row = s.execute("SELECT public_domain, checked_at FROM book_rights WHERE gid = %s", (gid,), "one")
+    except Exception as e:
+        log.warning("rights lookup failed: %s", str(e).splitlines()[0][:200])
+        return None
+    return (bool(row["public_domain"]), row["checked_at"]) if row else None
+
+
+def save_rights(gid: int, public_domain: bool) -> None:
+    """Remember Gutenberg's answer for a book. Never raises."""
+    s = _rights_store()
+    if s is None:
+        return
+    try:
+        s.execute(
+            "INSERT INTO book_rights (gid, public_domain, checked_at) VALUES (%s, %s, %s) "
+            "ON CONFLICT (gid) DO UPDATE SET public_domain = excluded.public_domain, checked_at = excluded.checked_at",
+            (gid, 1 if public_domain else 0, now()))
+    except Exception as e:
+        log.warning("rights save failed: %s", str(e).splitlines()[0][:200])
 
 
 def set_store(store: Store | None) -> None:

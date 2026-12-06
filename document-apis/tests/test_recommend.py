@@ -143,6 +143,49 @@ def test_read_next_same_language():
     assert "gutenberg:7337" in [p["id"] for p in j["picks"]]
 
 
+def gutenberg_down(router):
+    """Catalog still loads, but every book page times out, like the Dec 6 outage."""
+    router.get("https://www.gutenberg.org/cache/epub/feeds/pg_catalog.csv.gz").mock(
+        return_value=httpx.Response(200, content=gzip.compress(CATALOG.encode())))
+    router.get(url__regex=r"https://www\.gutenberg\.org/cache/epub/\d+/pg\d+\.rdf").mock(
+        return_value=httpx.Response(504))
+    router.get("https://librivox.org/api/feed/audiobooks").mock(return_value=httpx.Response(404))
+
+
+def test_read_next_says_so_when_gutenberg_is_down():
+    with respx.mock:
+        mock_sources(respx)
+        client.post("/shelf/books", json={"book_id": "gutenberg:216"}, headers=plan("PRO"))
+    gutenberg._rights.clear()
+    with respx.mock:
+        gutenberg_down(respx)
+        r = client.get("/shelf/recommendations", headers=plan("PRO"))
+    assert r.status_code == 503
+    assert "try again" in r.json()["detail"]
+
+
+def test_saved_rights_keep_picks_working_through_an_outage():
+    with respx.mock:
+        mock_sources(respx)
+        client.post("/shelf/books", json={"book_id": "gutenberg:216"}, headers=plan("PRO"))
+        before = client.get("/shelf/recommendations", headers=plan("PRO")).json()["picks"]
+    assert before
+    gutenberg._rights.clear()  # as after a restart: only the database remembers
+    with respx.mock:
+        gutenberg_down(respx)
+        r = client.get("/shelf/recommendations", headers=plan("PRO"))
+    assert r.status_code == 200, r.text
+    assert [p["id"] for p in r.json()["picks"]] == [p["id"] for p in before]
+
+
+def test_copyrighted_answers_are_rechecked_but_public_domain_is_kept():
+    import time
+    old = time.time() - 40 * 24 * 3600
+    assert gutenberg._fresh(True, old)
+    assert not gutenberg._fresh(False, old)
+    assert gutenberg._fresh(False, time.time())
+
+
 @respx.mock
 def test_save_picks_as_list_is_paid():
     mock_sources(respx)
