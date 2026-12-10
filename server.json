@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.dfrausto9/document-apis",
+  "title": "Document APIs: Books, PDFs and Summaries",
+  "description": "Find and read free public-domain books, read PDFs as clean text, and summarize documents.",
+  "version": "1.1.0",
+  "repository": {
+    "url": "https://github.com/dfrausto9/document-apis",
+    "source": "github"
+  },
+  "websiteUrl": "https://rapidapi.com/RecipeScraperPro/api/public-domain-book-finder",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://document-apis.onrender.com/mcp",
+      "headers": [
+        {
+          "name": "X-API-Key",
+          "description": "Your RapidAPI key (free Basic plan available on RapidAPI)",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
