@@ -53,7 +53,7 @@ When the same book shows up in more than one library, it's merged into one resul
 Gives the details and every free format for one book. Example ids: `gutenberg:216`, `openlibrary:OL123W`, `librivox:419`.
 
 ### `GET /read/{id}?page=1&words_per_page=900`
-The clean reader, for Project Gutenberg books. It removes the license header and footer, re-joins the broken line wraps into real paragraphs, lists the chapters, and serves the book a page at a time.
+The clean reader, for Project Gutenberg books. It removes the license header and footer, re-joins the broken line wraps into real paragraphs, lists the chapters, and serves the book a page at a time. Add `chapter=1` to skip title pages, prefaces and illustration lists and start right at Chapter 1 (any chapter number works).
 
 ### Saved lists (`/shelf`)
 Each RapidAPI user gets their own shelf. RapidAPI tells the server who is calling (`X-RapidAPI-User`)

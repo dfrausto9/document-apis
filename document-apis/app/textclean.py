@@ -103,11 +103,12 @@ def clean_book(raw: str, words_per_page: int = 900) -> dict:
         idx += len(page)
     chapters = []
     for ch in find_chapters(paras):
-        page_no = 1
+        page_no, page_start = 1, 0
         for first_idx, n in starts:
             if first_idx <= ch["paragraph_index"]:
-                page_no = n
-        chapters.append({"title": ch["title"], "page": page_no})
+                page_no, page_start = n, first_idx
+        # "start" = where the chapter begins inside its page (used by /read?chapter=, not returned)
+        chapters.append({"title": ch["title"], "page": page_no, "start": ch["paragraph_index"] - page_start})
     return {
         "paragraphs": paras,
         "pages": pages,

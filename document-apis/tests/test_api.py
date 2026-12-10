@@ -145,6 +145,18 @@ def test_read_clean_text():
     assert j["total_pages"] == 1 and j["next_page"] is None
 
 
+@respx.mock
+def test_read_jumps_to_chapter():
+    mock_pg(respx)
+    respx.get("https://www.gutenberg.org/ebooks/101.txt.utf-8").mock(return_value=httpx.Response(200, text=RAW))
+    j = client.get("/read/gutenberg:101", params={"words_per_page": 200, "chapter": 2}).json()
+    assert j["chapter"] == 2 and j["content"][0] == "CHAPTER II"
+    assert all("start" not in c for c in j["chapters"])
+    first = client.get("/read/gutenberg:101", params={"words_per_page": 200, "chapter": 1}).json()
+    assert first["content"][0] == "CHAPTER I"
+    assert client.get("/read/gutenberg:101", params={"chapter": 9}).status_code == 404
+
+
 def test_proxy_secret(monkeypatch):
     monkeypatch.setattr(main, "PROXY_SECRET", "s3cret")
     assert client.get("/search", params={"q": "x"}).status_code == 403

@@ -116,3 +116,10 @@ def test_standard_header_names_work_too(client, headers):
     result = call(client, "get_book", {"book_id": "gutenberg:2"}, headers=headers)
     assert not result.get("isError")
     assert route.calls.last.request.headers["X-RapidAPI-Key"] == "alt-key"
+
+
+def test_read_book_passes_chapter(client):
+    route = client.mock.get(f"https://{mcp_server.BOOKS_HOST}/read/gutenberg:1342").mock(
+        return_value=httpx.Response(200, json={"page": 7}))
+    call(client, "read_book", {"book_id": "gutenberg:1342", "chapter": 1})
+    assert route.calls.last.request.url.params["chapter"] == "1"

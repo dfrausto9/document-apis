@@ -266,6 +266,7 @@ async def read(
     page: int = Query(1, ge=1, description="Page number"),
     words_per_page: int = Query(900, ge=200, le=5000, description="About how many words per page"),
     format: str = Query("paragraphs", pattern="^(paragraphs|text)$", description="paragraphs (list) or text (one string)"),
+    chapter: int | None = Query(None, ge=1, description="Jump to the start of this chapter (1 = first chapter), skipping title pages and prefaces"),
 ):
     src, raw = _split_id(book_id)
     if src != "gutenberg":
@@ -289,9 +290,17 @@ async def read(
 
     pages = cleaned["pages"]
     total = len(pages)
+    chapters = cleaned["chapters"]
+    start = 0
+    if chapter is not None:
+        if not chapters:
+            raise HTTPException(404, "No chapters were found in this book. Use page= instead.")
+        if chapter > len(chapters):
+            raise HTTPException(404, f"This book has {len(chapters)} chapters.")
+        page, start = chapters[chapter - 1]["page"], chapters[chapter - 1].get("start", 0)
     if page > total:
         raise HTTPException(404, f"This book has {total} pages.")
-    content = pages[page - 1]
+    content = pages[page - 1][start:]
     return {
         "id": book_id,
         "title": info["title"],
@@ -299,7 +308,8 @@ async def read(
         "page": page,
         "total_pages": total,
         "word_count": cleaned["word_count"],
-        "chapters": cleaned["chapters"],
+        "chapter": chapter,
+        "chapters": [{"title": c["title"], "page": c["page"]} for c in chapters],
         "content": content if format == "paragraphs" else "\n\n".join(content),
         "next_page": page + 1 if page < total else None,
         "rights": info["rights"],
