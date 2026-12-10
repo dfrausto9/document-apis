@@ -101,11 +101,14 @@ async def get_book(ctx: Context, book_id: str) -> dict:
 
 
 @mcp.tool()
-async def read_book(ctx: Context, book_id: str, page: int = 1, words_per_page: int = 900) -> dict:
+async def read_book(ctx: Context, book_id: str, page: int = 1, chapter: int | None = None,
+                    words_per_page: int = 900) -> dict:
     """Read a Project Gutenberg book as clean, ad-free text, one page at a time.
-    Returns the page text, the chapter list, total_pages and next_page."""
+    To start reading the story itself, pass chapter=1: it skips title pages, prefaces and
+    illustration lists in one call. Returns the page text, the chapter list, total_pages and next_page."""
     return await _call(ctx, BOOKS_HOST, "GET", f"/read/{book_id}", {
-        "page": max(1, page), "words_per_page": max(200, min(words_per_page, 5000)), "format": "text",
+        "page": max(1, page), "chapter": chapter,
+        "words_per_page": max(200, min(words_per_page, 5000)), "format": "text",
     })
 
 
