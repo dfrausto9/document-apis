@@ -107,3 +107,12 @@ def test_rate_limit_message(client):
         return_value=httpx.Response(429, json={"message": "Too many requests"}))
     result = call(client, "get_book", {"book_id": "gutenberg:1"})
     assert result["isError"] and "limit" in result["content"][0]["text"]
+
+
+@pytest.mark.parametrize("headers", [{"X-API-Key": "alt-key"}, {"Authorization": "Bearer alt-key"}])
+def test_standard_header_names_work_too(client, headers):
+    route = client.mock.get(f"https://{mcp_server.BOOKS_HOST}/book/gutenberg:2").mock(
+        return_value=httpx.Response(200, json={"id": "gutenberg:2"}))
+    result = call(client, "get_book", {"book_id": "gutenberg:2"}, headers=headers)
+    assert not result.get("isError")
+    assert route.calls.last.request.headers["X-RapidAPI-Key"] == "alt-key"

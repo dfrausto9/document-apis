@@ -123,7 +123,7 @@ AI apps can connect to `https://<your-render-app>.onrender.com/mcp` (Streamable 
 `search_books`, `get_book`, `read_book`, `recommend_books`, `read_pdf`, `pdf_chapters`, `pdf_info`,
 `summarize_text` and `summarize_url`.
 
-Each person connects with their own RapidAPI key in an `X-RapidAPI-Key` header. Every tool call goes back
+Each person connects with their own RapidAPI key in an `X-RapidAPI-Key` header (`X-API-Key` or `Authorization: Bearer <key>` also work, for apps that only allow standard header names). Every tool call goes back
 out through RapidAPI, so plans, usage limits and billing work the same as normal API calls. Without a key,
 the tools explain how to get one. The saved lists (`/shelf`) aren't offered as tools yet.
 
