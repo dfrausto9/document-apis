@@ -3,12 +3,21 @@
   "name": "io.github.dfrausto9/document-apis",
   "title": "Document APIs: Books, PDFs and Summaries",
   "description": "Find and read free public-domain books, read PDFs as clean text, and summarize documents.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "repository": {
     "url": "https://github.com/dfrausto9/document-apis",
     "source": "github"
   },
   "websiteUrl": "https://rapidapi.com/RecipeScraperPro/api/public-domain-book-finder",
+  "icons": [
+    {
+      "src": "https://document-apis.onrender.com/icon.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "256x256"
+      ]
+    }
+  ],
   "remotes": [
     {
       "type": "streamable-http",

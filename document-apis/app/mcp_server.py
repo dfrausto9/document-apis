@@ -10,13 +10,15 @@ usage limits and billing work exactly like normal API traffic. People connect wi
     Header: X-RapidAPI-Key: <their RapidAPI key>
 """
 import os
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import Icon, ToolAnnotations
+from pydantic import Field
 
 BOOKS_HOST = os.getenv("RAPIDAPI_HOST_BOOKS", "public-domain-book-finder.p.rapidapi.com")
 PDF_HOST = os.getenv("RAPIDAPI_HOST_PDF", "clean-pdf-reader.p.rapidapi.com")
@@ -37,7 +39,9 @@ mcp = MCPServer(
         "read next'. Use read_pdf, pdf_chapters and pdf_info for PDF links. Use summarize_text or "
         "summarize_url to summarize writing."
     ),
-    version="1.0.0",
+    version="1.2.0",
+    website_url="https://rapidapi.com/RecipeScraperPro/api/public-domain-book-finder",
+    icons=[Icon(src="https://document-apis.onrender.com/icon.png", mime_type="image/png", sizes=["256x256"])],
 )
 
 
@@ -74,46 +78,63 @@ async def _call(ctx: Context, host: str, method: str, path: str,
     return data
 
 
+# Every tool only reads: nothing is created, changed or deleted. They reach outside
+# services (the public libraries, the PDF or page you link), so the world is "open".
+READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False,
+                            idempotent_hint=True, open_world_hint=True)
+
+BookId = Annotated[str, Field(description="A book id from search_books, such as gutenberg:1342, openlibrary:OL66554W or librivox:419.")]
+PdfUrl = Annotated[str, Field(description="A public link to a PDF file, starting with https://.")]
+Length = Annotated[Literal["short", "medium", "long"], Field(description="How long the summary should be: short (3 sentences), medium (5) or long (8).")]
+
+
 # Public Domain Book Finder
 
-@mcp.tool()
+@mcp.tool(title="Search public-domain books", annotations=READ_ONLY)
 async def search_books(
     ctx: Context,
-    query: str = "",
-    author: str | None = None,
-    language: str | None = None,
-    type: Literal["all", "text", "audio"] = "all",
-    limit: int = 9,
+    query: Annotated[str, Field(description="Title, topic or keywords, such as 'pride and prejudice' or 'jaguar myths'. Can be empty if author is given.")] = "",
+    author: Annotated[str | None, Field(description="Author name to search for, such as 'Jane Austen'.")] = None,
+    language: Annotated[str | None, Field(description="Language code or name to filter by, such as 'en', 'es' or 'French'.")] = None,
+    type: Annotated[Literal["all", "text", "audio"], Field(description="'text' for books, 'audio' for audiobooks (LibriVox), or 'all' for both.")] = "all",
+    limit: Annotated[int, Field(ge=1, le=30, description="How many results to return, 1 to 30.")] = 9,
 ) -> dict:
     """Search 3 free, legal libraries at once (Project Gutenberg, Open Library, LibriVox) for
     public-domain books and audiobooks. Give a title, topic or keywords as query, and/or an author.
-    type: 'text' for books, 'audio' for audiobooks. Returns ids like gutenberg:1342 for the other tools."""
+    Returns ids like gutenberg:1342 for the other tools."""
     return await _call(ctx, BOOKS_HOST, "GET", "/search", {
         "q": query, "author": author, "language": language, "type": type, "limit": max(1, min(limit, 30)),
     })
 
 
-@mcp.tool()
-async def get_book(ctx: Context, book_id: str) -> dict:
-    """Details and every free format (text, epub, audio, read-online link) for one book.
-    book_id comes from search_books, e.g. gutenberg:1342."""
+@mcp.tool(title="Get book details", annotations=READ_ONLY)
+async def get_book(ctx: Context, book_id: BookId) -> dict:
+    """Details and every free format (text, epub, audio, read-online link) for one book."""
     return await _call(ctx, BOOKS_HOST, "GET", f"/book/{book_id}")
 
 
-@mcp.tool()
-async def read_book(ctx: Context, book_id: str, page: int = 1, chapter: int | None = None,
-                    words_per_page: int = 900) -> dict:
+@mcp.tool(title="Read a book", annotations=READ_ONLY)
+async def read_book(
+    ctx: Context,
+    book_id: BookId,
+    page: Annotated[int, Field(ge=1, description="Page number to read, starting at 1. Ignored when chapter is given.")] = 1,
+    chapter: Annotated[int | None, Field(ge=1, description="Jump straight to this chapter (1 = first chapter), skipping title pages, prefaces and illustration lists. Use chapter=1 to start the story.")] = None,
+    words_per_page: Annotated[int, Field(ge=200, le=5000, description="About how many words each page holds, 200 to 5000.")] = 900,
+) -> dict:
     """Read a Project Gutenberg book as clean, ad-free text, one page at a time.
-    To start reading the story itself, pass chapter=1: it skips title pages, prefaces and
-    illustration lists in one call. Returns the page text, the chapter list, total_pages and next_page."""
+    Returns the page text, the chapter list, total_pages and next_page."""
     return await _call(ctx, BOOKS_HOST, "GET", f"/read/{book_id}", {
         "page": max(1, page), "chapter": chapter,
         "words_per_page": max(200, min(words_per_page, 5000)), "format": "text",
     })
 
 
-@mcp.tool()
-async def recommend_books(ctx: Context, book_id: str, same_language: bool = True) -> dict:
+@mcp.tool(title="Recommend what to read next", annotations=READ_ONLY)
+async def recommend_books(
+    ctx: Context,
+    book_id: BookId,
+    same_language: Annotated[bool, Field(description="Only suggest books in the same language as this one.")] = True,
+) -> dict:
     """'What should I read next?' Free public-domain books similar to this one, plus books other
     readers saved alongside it. Paid RapidAPI plans get longer lists."""
     return await _call(ctx, BOOKS_HOST, "GET", f"/recommend/{book_id}", {"same_language": same_language})
@@ -121,8 +142,13 @@ async def recommend_books(ctx: Context, book_id: str, same_language: bool = True
 
 # Clean PDF Reader
 
-@mcp.tool()
-async def read_pdf(ctx: Context, url: str, page: int = 1, words_per_page: int = 900) -> dict:
+@mcp.tool(title="Read a PDF", annotations=READ_ONLY)
+async def read_pdf(
+    ctx: Context,
+    url: PdfUrl,
+    page: Annotated[int, Field(ge=1, description="Reading page to return, starting at 1 (pages are split by word count, not the PDF's own pages).")] = 1,
+    words_per_page: Annotated[int, Field(ge=100, le=5000, description="About how many words each reading page holds, 100 to 5000.")] = 900,
+) -> dict:
     """Read a PDF from a public link as clean text, page by page, with headers, footers and
     broken line endings fixed."""
     return await _call(ctx, PDF_HOST, "GET", "/pdf/read", {
@@ -130,40 +156,48 @@ async def read_pdf(ctx: Context, url: str, page: int = 1, words_per_page: int = 
     })
 
 
-@mcp.tool()
-async def pdf_chapters(ctx: Context, url: str, chapter: int | None = None) -> dict:
-    """List a PDF's chapters, or get the full text of one chapter (chapter = its number)."""
+@mcp.tool(title="PDF chapters", annotations=READ_ONLY)
+async def pdf_chapters(
+    ctx: Context,
+    url: PdfUrl,
+    chapter: Annotated[int | None, Field(ge=1, description="Chapter number to return the full text of. Leave out to get just the chapter list.")] = None,
+) -> dict:
+    """List a PDF's chapters, or get the full text of one chapter."""
     return await _call(ctx, PDF_HOST, "GET", "/pdf/chapters", {"url": url, "chapter": chapter})
 
 
-@mcp.tool()
-async def pdf_info(ctx: Context, url: str, tables: bool = True) -> dict:
+@mcp.tool(title="PDF details and tables", annotations=READ_ONLY)
+async def pdf_info(
+    ctx: Context,
+    url: PdfUrl,
+    tables: Annotated[bool, Field(description="Also find and return the tables in the PDF.")] = True,
+) -> dict:
     """A PDF's details (title, author, page count, dates) and any tables found in it."""
     return await _call(ctx, PDF_HOST, "GET", "/pdf/info", {"url": url, "tables": tables})
 
 
 # Doc Summarizer
 
-@mcp.tool()
+@mcp.tool(title="Summarize text", annotations=READ_ONLY)
 async def summarize_text(
     ctx: Context,
-    text: str,
-    length: Literal["short", "medium", "long"] = "medium",
-    title: str | None = None,
+    text: Annotated[str, Field(description="The text to summarize, up to 500,000 characters. Markdown headings and 'Chapter 1' lines become sections.")],
+    length: Length = "medium",
+    title: Annotated[str | None, Field(description="Optional title for the text.")] = None,
 ) -> dict:
     """Summarize text: returns a summary, key points, keywords and a summary of each section."""
     return await _call(ctx, SUMMARIZER_HOST, "POST", "/summarize/text",
                        body={"text": text, "length": length, "title": title})
 
 
-@mcp.tool()
+@mcp.tool(title="Summarize a web page or PDF link", annotations=READ_ONLY)
 async def summarize_url(
     ctx: Context,
-    url: str,
-    length: Literal["short", "medium", "long"] = "medium",
+    url: Annotated[str, Field(description="Public link to a web page (article, blog post, docs) or a PDF, starting with https://.")],
+    length: Length = "medium",
 ) -> dict:
-    """Summarize a web page (article, blog post, docs) or a PDF link: returns a summary,
-    key points, keywords and a summary of each section."""
+    """Summarize a web page or a PDF link: returns a summary, key points, keywords and a
+    summary of each section."""
     return await _call(ctx, SUMMARIZER_HOST, "GET", "/summarize/url", {"url": url, "length": length})
 
 
