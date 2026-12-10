@@ -123,3 +123,23 @@ def test_read_book_passes_chapter(client):
         return_value=httpx.Response(200, json={"page": 7}))
     call(client, "read_book", {"book_id": "gutenberg:1342", "chapter": 1})
     assert route.calls.last.request.url.params["chapter"] == "1"
+
+
+def test_every_tool_is_read_only_and_every_option_is_described(client):
+    tools = rpc(client, "tools/list")["result"]["tools"]
+    assert len(tools) == 9
+    for t in tools:
+        ann = t.get("annotations") or {}
+        assert ann.get("readOnlyHint") is True and ann.get("destructiveHint") is False, t["name"]
+        assert t.get("title"), t["name"]
+        for name, prop in t["inputSchema"]["properties"].items():
+            assert prop.get("description"), f"{t['name']}.{name} has no description"
+
+
+def test_icon_is_served_without_proxy_secret(client):
+    r = client.get("/icon.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    info = rpc(client, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                      "clientInfo": {"name": "t", "version": "1"}})["result"]["serverInfo"]
+    assert info["version"] == "1.2.0"
+    assert info["icons"][0]["src"].endswith("/icon.png")

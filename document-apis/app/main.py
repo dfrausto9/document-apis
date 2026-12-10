@@ -13,7 +13,7 @@ import unicodedata
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from . import gutenberg, sources
 from .cache import TTLCache
@@ -64,7 +64,7 @@ app.include_router(recommend_router)
 app.mount("/mcp", mcp_app)  # MCP server: tool calls go back out through RapidAPI with the caller's key
 
 PROXY_SECRET = os.getenv("RAPIDAPI_PROXY_SECRET", "")
-OPEN_PATHS = {"/", "/health", "/docs", "/openapi.json", "/redoc"}
+OPEN_PATHS = {"/", "/health", "/docs", "/openapi.json", "/redoc", "/icon.png"}
 
 search_cache = TTLCache(ttl_seconds=6 * 3600, max_items=800)
 book_cache = TTLCache(ttl_seconds=24 * 3600, max_items=800)
@@ -159,6 +159,15 @@ async def root():
         },
         "sources": ["Project Gutenberg", "Open Library / Internet Archive (public access only)", "LibriVox"],
     }
+
+
+ICON = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "icon.png")
+
+
+@app.get("/icon.png", include_in_schema=False)
+async def icon():
+    """The server icon shown in MCP directories and AI apps."""
+    return FileResponse(ICON, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])
