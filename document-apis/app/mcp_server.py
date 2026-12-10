@@ -24,7 +24,7 @@ SUMMARIZER_HOST = os.getenv("RAPIDAPI_HOST_SUMMARIZER", "doc-summarizer.p.rapida
 
 SIGNUP_HELP = (
     "This tool needs a RapidAPI key. Subscribe to the API on RapidAPI (there is a free Basic plan), "
-    "then add the header X-RapidAPI-Key with your key to this MCP server's connection settings."
+    "then add your key to this MCP server's connection settings."
 )
 
 mcp = MCPServer(
@@ -44,7 +44,11 @@ mcp = MCPServer(
 async def _call(ctx: Context, host: str, method: str, path: str,
                 params: dict | None = None, body: dict | None = None) -> dict[str, Any]:
     headers = ctx.headers or {}
-    key = headers.get("x-rapidapi-key")
+    # Accept the RapidAPI key under its own header name or the standard ones,
+    # since some AI apps only allow common header names like X-API-Key or Authorization.
+    auth = headers.get("authorization") or ""
+    bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else None
+    key = headers.get("x-rapidapi-key") or headers.get("x-api-key") or bearer
     if not key:
         raise ToolError(SIGNUP_HELP)
     clean_params = {k: v for k, v in (params or {}).items() if v is not None}
