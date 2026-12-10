@@ -5,6 +5,8 @@ One server for three document APIs (each its own RapidAPI listing):
 2. **Clean PDF Reader**: `/pdf/read`, `/pdf/chapters`, `/pdf/info`
 3. **Doc Summarizer**: `/summarize/text`, `/summarize/url`, `/summarize/file`
 
+Plus an **MCP server** at `/mcp`, so AI apps (Claude, ChatGPT, Cursor and others) can use all three as tools.
+
 ## Latest update: saved lists (December 2026)
 
 The Public Domain Book Finder now has a **shelf**: your own saved reading lists, kept between visits.
@@ -115,6 +117,16 @@ Every response has `summary`, `key_points`, `keywords`, `word_count`, `reading_t
 when the document has chapters or headings, `sections` with a short summary of each one.
 PDFs reuse the Clean PDF Reader parser, so headers, footers and page numbers are already gone.
 
+## MCP server (`/mcp`)
+
+AI apps can connect to `https://<your-render-app>.onrender.com/mcp` (Streamable HTTP) and use 9 tools:
+`search_books`, `get_book`, `read_book`, `recommend_books`, `read_pdf`, `pdf_chapters`, `pdf_info`,
+`summarize_text` and `summarize_url`.
+
+Each person connects with their own RapidAPI key in an `X-RapidAPI-Key` header. Every tool call goes back
+out through RapidAPI, so plans, usage limits and billing work the same as normal API calls. Without a key,
+the tools explain how to get one. The saved lists (`/shelf`) aren't offered as tools yet.
+
 ## Run locally
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
@@ -126,4 +138,7 @@ uvicorn app.main:app --reload
 - `RAPIDAPI_PROXY_SECRET`: when set, only requests coming through RapidAPI are accepted (`/health` stays open).
 - `DATABASE_URL`: Postgres connection string for saved lists (e.g. Supabase's Session pooler string). Without it, `/shelf` answers 503 and everything else works as before.
 - `SHELF_SQLITE_PATH`: local alternative to `DATABASE_URL` for trying the shelf on your own computer.
+- `RAPIDAPI_HOST_BOOKS`, `RAPIDAPI_HOST_PDF`, `RAPIDAPI_HOST_SUMMARIZER`: the RapidAPI host of each listing
+  (the `X-RapidAPI-Host` value on its RapidAPI page), used by the MCP server. Defaults:
+  `public-domain-book-finder.p.rapidapi.com`, `clean-pdf-reader.p.rapidapi.com`, `doc-summarizer.p.rapidapi.com`.
 - `CONTACT_EMAIL`: added to the User-Agent, which Open Library asks for.

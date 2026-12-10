@@ -4,6 +4,7 @@ Search 3 free, legal libraries at once (Project Gutenberg, Open Library / Intern
 LibriVox) and read public-domain books as clean text: no ads, no pop-ups, no sign-in.
 """
 import asyncio
+import contextlib
 import logging
 import os
 import re
@@ -21,8 +22,35 @@ from .pdf_reader import router as pdf_router
 from .summarizer import router as summarize_router
 from .shelf import router as shelf_router
 from .recommend_api import router as recommend_router
+from .mcp_server import build_app as build_mcp_app, mcp
+
+log = logging.getLogger("bookfinder")
+logging.basicConfig(level=logging.INFO)
+
+
+async def warm_catalog():
+    """Download the Project Gutenberg catalog in the background so the first search is fast."""
+    async def _load():
+        try:
+            async with sources.client() as http:
+                await gutenberg.load_catalog(http)
+        except Exception as e:
+            log.warning("Catalog warm-up failed (will retry on first search): %s", e)
+    asyncio.create_task(_load())
+
+
+mcp_app = build_mcp_app()  # builds mcp.session_manager, which the lifespan below runs
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_app):
+    await warm_catalog()
+    async with mcp.session_manager.run():
+        yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title="Public Domain Book Finder",
     version="1.0.0",
     description="Find free, legal, public-domain books and audiobooks across 3 libraries, "
@@ -33,9 +61,7 @@ app.include_router(pdf_router)
 app.include_router(summarize_router)
 app.include_router(shelf_router)
 app.include_router(recommend_router)
-
-log = logging.getLogger("bookfinder")
-logging.basicConfig(level=logging.INFO)
+app.mount("/mcp", mcp_app)  # MCP server: tool calls go back out through RapidAPI with the caller's key
 
 PROXY_SECRET = os.getenv("RAPIDAPI_PROXY_SECRET", "")
 OPEN_PATHS = {"/", "/health", "/docs", "/openapi.json", "/redoc"}
@@ -51,18 +77,6 @@ SOURCES = {
 }
 
 
-@app.on_event("startup")
-async def warm_catalog():
-    """Download the Project Gutenberg catalog in the background so the first search is fast."""
-    async def _load():
-        try:
-            async with sources.client() as http:
-                await gutenberg.load_catalog(http)
-        except Exception as e:
-            log.warning("Catalog warm-up failed (will retry on first search): %s", e)
-    asyncio.create_task(_load())
-
-
 @app.middleware("http")
 async def rapidapi_guard(request: Request, call_next):
     """When RAPIDAPI_PROXY_SECRET is set, only requests coming through RapidAPI are allowed.
@@ -70,7 +84,14 @@ async def rapidapi_guard(request: Request, call_next):
     Each RapidAPI listing has its own secret, so several can be given, separated by commas.
     """
     allowed = {s.strip() for s in PROXY_SECRET.split(",") if s.strip()}
-    if allowed and request.url.path not in OPEN_PATHS:
+    path = request.url.path
+    # /mcp is open because every MCP tool call goes back out through RapidAPI with the caller's own key.
+    is_mcp = path == "/mcp" or path.startswith("/mcp/")
+    if path == "/mcp":
+        # Serve /mcp directly instead of redirecting to /mcp/ (some MCP clients don't follow redirects).
+        request.scope["path"] = "/mcp/"
+        request.scope["raw_path"] = b"/mcp/"
+    if allowed and path not in OPEN_PATHS and not is_mcp:
         if request.headers.get("X-RapidAPI-Proxy-Secret") not in allowed:
             return JSONResponse({"error": "Please call this API through RapidAPI."}, status_code=403)
     return await call_next(request)
