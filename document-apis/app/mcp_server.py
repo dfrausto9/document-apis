@@ -86,6 +86,7 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False,
 BookId = Annotated[str, Field(description="A book id from search_books, such as gutenberg:1342, openlibrary:OL66554W or librivox:419.")]
 PdfUrl = Annotated[str, Field(description="A public link to a PDF file, starting with https://.")]
 Length = Annotated[Literal["short", "medium", "long"], Field(description="How long the summary should be: short (3 sentences), medium (5) or long (8).")]
+Mode = Annotated[Literal["extractive", "ai"], Field(description="extractive picks the key sentences (every plan). ai has an AI model write the summary and key points in its own words (Pro and Ultra plans, plus 3 a month on Basic; falls back to extractive otherwise).")]
 
 
 # Public Domain Book Finder
@@ -184,10 +185,11 @@ async def summarize_text(
     text: Annotated[str, Field(description="The text to summarize, up to 500,000 characters. Markdown headings and 'Chapter 1' lines become sections.")],
     length: Length = "medium",
     title: Annotated[str | None, Field(description="Optional title for the text.")] = None,
+    mode: Mode = "extractive",
 ) -> dict:
     """Summarize text: returns a summary, key points, keywords and a summary of each section."""
     return await _call(ctx, SUMMARIZER_HOST, "POST", "/summarize/text",
-                       body={"text": text, "length": length, "title": title})
+                       body={"text": text, "length": length, "title": title, "mode": mode})
 
 
 @mcp.tool(title="Summarize a web page or PDF link", annotations=READ_ONLY)
@@ -195,10 +197,12 @@ async def summarize_url(
     ctx: Context,
     url: Annotated[str, Field(description="Public link to a web page (article, blog post, docs) or a PDF, starting with https://.")],
     length: Length = "medium",
+    mode: Mode = "extractive",
 ) -> dict:
     """Summarize a web page or a PDF link: returns a summary, key points, keywords and a
     summary of each section."""
-    return await _call(ctx, SUMMARIZER_HOST, "GET", "/summarize/url", {"url": url, "length": length})
+    return await _call(ctx, SUMMARIZER_HOST, "GET", "/summarize/url",
+                       {"url": url, "length": length, "mode": mode})
 
 
 def build_app():

@@ -15,3 +15,5 @@ services:
         sync: false
       - key: CONTACT_EMAIL
         sync: false
+      - key: OPENROUTER_API_KEY   # for the Doc Summarizer's mode=ai; without it AI requests fall back
+        sync: false

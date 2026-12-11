@@ -100,9 +100,10 @@ On Basic, responses include an `upgrade` note saying how many more picks Pro wou
 
 ## Doc Summarizer API
 
-Summarize any text, web page or PDF. It picks the most important sentences straight from the
-document (extractive summarizing), so it needs no AI model, costs nothing extra to run and never
-adds anything that isn't in the text.
+Summarize any text, web page or PDF. By default it picks the most important sentences straight
+from the document (extractive summarizing), so it needs no AI model, costs nothing extra to run and
+never adds anything that isn't in the text. Add `mode=ai` and an AI model writes the summary and
+key points in its own words instead.
 
 | Endpoint | Input |
 |---|---|
@@ -111,7 +112,20 @@ adds anything that isn't in the text.
 | `POST /summarize/file` | Multipart upload: a PDF, `.txt` or `.md` file |
 
 Options: `length` (`short` 3 / `medium` 5 / `long` 8 sentences), `sentences` (1–30, overrides
-length), `key_points` (0–15, default 5), `keywords` (0–30, default 10), `by_section` (default true).
+length), `key_points` (0–15, default 5), `keywords` (0–30, default 10), `by_section` (default true),
+`mode` (`extractive` default, or `ai`).
+
+### AI mode (`mode=ai`)
+- **Who gets it:** Pro and Ultra (and any higher plan) on every request; Basic gets 3 a month
+  (`AI_BASIC_PER_MONTH`), counted per RapidAPI user in the database. A Basic try is only used up
+  when the AI summary succeeds.
+- **What changes:** `summary` and `key_points` are AI-written; `keywords` and `sections` stay extractive.
+  For AI, `length` means about 60 / 120 / 250 words.
+- **Privacy:** requests go through OpenRouter only to zero-data-retention providers.
+- **Never fails the request:** with no key, an unreachable model, a used-up Basic allowance or an odd
+  reply, the caller gets the normal extractive summary.
+- Every response has `mode` (`ai` or `extractive`). AI requests also get an `ai` block:
+  `used`, `plan`, a `note` when it fell back, and `free_left_this_month` on Basic.
 
 Every response has `summary`, `key_points`, `keywords`, `word_count`, `reading_time_minutes` and,
 when the document has chapters or headings, `sections` with a short summary of each one.
@@ -142,3 +156,6 @@ uvicorn app.main:app --reload
   (the `X-RapidAPI-Host` value on its RapidAPI page), used by the MCP server. Defaults:
   `public-domain-book-finder.p.rapidapi.com`, `clean-pdf-reader.p.rapidapi.com`, `doc-summarizer.p.rapidapi.com`.
 - `CONTACT_EMAIL`: added to the User-Agent, which Open Library asks for.
+- `OPENROUTER_API_KEY`: turns on the Doc Summarizer's `mode=ai`. Use a key just for this service, with a credit limit.
+- `AI_SUMMARY_MODEL`: the OpenRouter model for AI summaries (default `z-ai/glm-5.3-flash`).
+- `AI_BASIC_PER_MONTH`: free AI summaries a month on the Basic plan (default 3).
