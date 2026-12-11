@@ -85,7 +85,7 @@ def test_summarize_text_posts_body(client):
         return_value=httpx.Response(200, json={"summary": "Short."}))
     result = call(client, "summarize_text", {"text": "Some long text.", "length": "short"})
     assert not result.get("isError")
-    assert json.loads(route.calls.last.request.content) == {"text": "Some long text.", "length": "short", "title": None}
+    assert json.loads(route.calls.last.request.content) == {"text": "Some long text.", "length": "short", "title": None, "mode": "extractive"}
 
 
 def test_pdf_tool_uses_pdf_host(client):

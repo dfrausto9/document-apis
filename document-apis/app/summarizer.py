@@ -1,9 +1,10 @@
 """Doc Summarizer API.
 
-A FastAPI router for the document-apis service. It summarizes any text, web page
-or PDF without an AI model: it picks the most important sentences straight from
-the text (extractive summarizing), so results are fast, free to run and never
-invent anything that isn't in the document.
+A FastAPI router for the document-apis service. By default it summarizes any text,
+web page or PDF without an AI model: it picks the most important sentences straight
+from the text (extractive summarizing), so results are fast, free to run and never
+invent anything that isn't in the document. With mode=ai, an AI model rewrites the
+summary and key points in its own words (see ai_summary.py for who gets it).
 
     POST /summarize/text   summarize text you send as JSON
     GET  /summarize/url    summarize a web page or a PDF link
@@ -23,11 +24,11 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin
 
 import httpx
-from fastapi import APIRouter, File, Query, UploadFile
+from fastapi import APIRouter, File, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from . import pdf_reader
+from . import ai_summary, pdf_reader
 from .pdf_reader import _check_public_host, _fail
 
 router = APIRouter(prefix="/summarize", tags=["Doc Summarizer"])
@@ -586,6 +587,16 @@ SENTENCES = Query(None, description="Exact number of summary sentences, 1 to 30 
 KEY_POINTS = Query(5, ge=0, le=15, description="How many key points to return")
 KEYWORDS = Query(10, ge=0, le=30, description="How many keywords to return")
 BY_SECTION = Query(True, description="Also summarize each chapter or section")
+MODE = Query("extractive", pattern="^(extractive|ai)$",
+             description="extractive (picks the key sentences, every plan) or ai (an AI model writes "
+                         "the summary and key points: Pro and Ultra, plus 3 a month on Basic)")
+
+
+async def _maybe_ai(request: Request, mode: str, sections: list[dict], result: dict,
+                    length: str | None, key_points: int) -> dict:
+    if mode != "ai":
+        return {**result, "mode": "extractive"}
+    return await ai_summary.apply(request, sections, result, length or "medium", key_points)
 
 
 class TextIn(BaseModel):
@@ -596,29 +607,35 @@ class TextIn(BaseModel):
     key_points: int = Field(5, ge=0, le=15)
     keywords: int = Field(10, ge=0, le=30)
     by_section: bool = True
+    mode: str = Field("extractive", pattern="^(extractive|ai)$",
+                      description="extractive, or ai for an AI-written summary (Pro and Ultra, 3 a month on Basic)")
 
 
 @router.post("/text", summary="Summarize text you send")
-async def summarize_text(body: TextIn):
+async def summarize_text(body: TextIn, request: Request):
     text = body.text or ""
     if len(text) > MAX_TEXT_CHARS:
         raise _fail(413, "too_large", f"Text can be up to {MAX_TEXT_CHARS:,} characters.")
+    sections = sections_from_text(text)
     result = await run_in_threadpool(
-        summarize_sections, sections_from_text(text), title=body.title,
+        summarize_sections, sections, title=body.title,
         sentences=_options(body.length, body.sentences), key_points=body.key_points,
         keywords=body.keywords, by_section=body.by_section,
     )
+    result = await _maybe_ai(request, body.mode, sections, result, body.length, body.key_points)
     return {"source": {"type": "text"}, **result}
 
 
 @router.get("/url", summary="Summarize a web page or PDF link")
 async def summarize_url(
+    request: Request,
     url: str = Query(..., description="Link to a web page (article, blog post, docs) or a PDF"),
     length: str = LENGTH,
     sentences: str | None = SENTENCES,
     key_points: int = KEY_POINTS,
     keywords: int = KEYWORDS,
     by_section: bool = BY_SECTION,
+    mode: str = MODE,
 ):
     data, ctype = await _fetch(url)
     if "pdf" in ctype or data[:5] == b"%PDF-":
@@ -635,17 +652,20 @@ async def summarize_url(
         summarize_sections, sections, title=title, sentences=_options(length, sentences),
         key_points=key_points, keywords=keywords, by_section=by_section,
     )
+    result = await _maybe_ai(request, mode, sections, result, length, key_points)
     return {"source": {**source, "url": url}, **result}
 
 
 @router.post("/file", summary="Summarize an uploaded PDF or text file")
 async def summarize_file(
+    request: Request,
     file: UploadFile = File(..., description="A PDF, .txt or .md file"),
     length: str = LENGTH,
     sentences: str | None = SENTENCES,
     key_points: int = KEY_POINTS,
     keywords: int = KEYWORDS,
     by_section: bool = BY_SECTION,
+    mode: str = MODE,
 ):
     data = await pdf_reader._read_upload(file)
     if not data:
@@ -663,4 +683,5 @@ async def summarize_file(
         summarize_sections, sections, title=title, sentences=_options(length, sentences),
         key_points=key_points, keywords=keywords, by_section=by_section,
     )
+    result = await _maybe_ai(request, mode, sections, result, length, key_points)
     return {"source": {**source, "filename": file.filename}, **result}
