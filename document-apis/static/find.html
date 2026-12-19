@@ -18,6 +18,7 @@ button, input { font: inherit; }
 header { background: var(--cloth); color: #fff; padding-top: 56px; overflow: hidden; }
 h1 { font-size: clamp(34px, 6vw, 52px); line-height: 1.08; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
 header p { margin-top: 12px; max-width: 560px; font-size: 18px; line-height: 28px; color: #f0dfe2; }
+header .tag { color: var(--gold); font-size: 22px; font-weight: 600; }
 .tabs { display: flex; gap: 4px; margin-top: 32px; }
 .tabs button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 10px 10px 0 0; background: var(--cloth-dark); color: #f0dfe2; font-weight: 600; cursor: pointer; }
 .tabs button[aria-pressed=true] { background: #fff; color: var(--ink); }
@@ -66,7 +67,8 @@ footer a { color: var(--link); }
 <header>
   <div class="in">
     <h1>Find free, legal books and papers</h1>
-    <p>Read research, classic books and audiobooks without a paywall. Every link goes to a copy that is free to read.</p>
+    <p class="tag">Read it free. Read it legally.</p>
+    <p>Search research papers, classic books and audiobooks with no paywall.</p>
     <div class="tabs">
       <button type="button" id="tab-papers" aria-pressed="true">Papers</button>
       <button type="button" id="tab-books" aria-pressed="false">Books</button>
