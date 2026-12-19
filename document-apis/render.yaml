@@ -17,3 +17,5 @@ services:
         sync: false
       - key: OPENROUTER_API_KEY   # for the Doc Summarizer's mode=ai; without it AI requests fall back
         sync: false
+      - key: OPENALEX_API_KEY   # free key from openalex.org/settings/api, for paper search
+        sync: false

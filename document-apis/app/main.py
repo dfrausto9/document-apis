@@ -22,6 +22,8 @@ from .pdf_reader import router as pdf_router
 from .summarizer import router as summarize_router
 from .shelf import router as shelf_router
 from .recommend_api import router as recommend_router
+from .papers import router as papers_router
+from . import find_page
 from .mcp_server import build_app as build_mcp_app, mcp
 
 log = logging.getLogger("bookfinder")
@@ -61,10 +63,12 @@ app.include_router(pdf_router)
 app.include_router(summarize_router)
 app.include_router(shelf_router)
 app.include_router(recommend_router)
+app.include_router(papers_router)
+app.include_router(find_page.router)
 app.mount("/mcp", mcp_app)  # MCP server: tool calls go back out through RapidAPI with the caller's key
 
 PROXY_SECRET = os.getenv("RAPIDAPI_PROXY_SECRET", "")
-OPEN_PATHS = {"/", "/health", "/docs", "/openapi.json", "/redoc", "/icon.png"}
+OPEN_PATHS = {"/", "/health", "/docs", "/openapi.json", "/redoc", "/icon.png"} | find_page.PATHS
 
 search_cache = TTLCache(ttl_seconds=6 * 3600, max_items=800)
 book_cache = TTLCache(ttl_seconds=24 * 3600, max_items=800)
@@ -154,6 +158,9 @@ async def root():
             "/shelf": "Your saved lists: /shelf, /shelf/lists, /shelf/books",
             "/recommend/{id}": "Books like this one, e.g. /recommend/gutenberg:216",
             "/shelf/recommendations": "Read next: picks based on your shelf",
+            "/papers/search": "Free, legal copies of research papers. ?q=sleep and memory",
+            "/papers/doi/{doi}": "Is there a free copy of this exact paper?",
+            "/find": "Free search page for books and papers",
             "/pdf/read, /pdf/chapters, /pdf/info": "Clean PDF Reader",
             "/summarize/text, /summarize/url, /summarize/file": "Doc Summarizer",
         },

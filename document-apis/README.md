@@ -98,6 +98,22 @@ Each pick has a `why` ("Same author; both about Taoism") and, for read-next, `be
 
 On Basic, responses include an `upgrade` note saying how many more picks Pro would show.
 
+### Free Paper Finder
+Free, legal copies of research papers, from OpenAlex (every subject, includes Unpaywall's data) and
+Europe PMC (health and life sciences). Results are links to copies the author, journal or a repository
+made free. Retracted papers and shadow libraries are left out, and nothing is stored here.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /papers/search?q=sleep and memory` | Search by title, topic or DOI. Options: `author`, `year_from`, `year_to`, `limit` (1–30) |
+| `GET /papers/doi/{doi}` | Is there a free copy of this exact paper? `free` is `false` when there isn't |
+
+Each result has `read_url`, `pdf_url` (when there is one) and `free_copy` (where it lives, which version, license).
+
+### Search page (`/find`)
+A free page for readers, open without RapidAPI. It shows up to 9 results, allows `FIND_PER_MINUTE` (12)
+searches a minute per visitor and `FIND_PAPERS_PER_DAY` (600) paper searches a day in total.
+
 ## Doc Summarizer API
 
 Summarize any text, web page or PDF. By default it picks the most important sentences straight
@@ -159,3 +175,5 @@ uvicorn app.main:app --reload
 - `OPENROUTER_API_KEY`: turns on the Doc Summarizer's `mode=ai`. Use a key just for this service, with a credit limit.
 - `AI_SUMMARY_MODEL`: the OpenRouter model for AI summaries (default `z-ai/glm-5.3-flash`).
 - `AI_BASIC_PER_MONTH`: free AI summaries a month on the Basic plan (default 3).
+- `OPENALEX_API_KEY`: free key from openalex.org/settings/api. Covers about 1,000 paper searches a day; without it, about 100.
+- `FIND_PER_MINUTE`, `FIND_PAPERS_PER_DAY`: limits for the public `/find` page.

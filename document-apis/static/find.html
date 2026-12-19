@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find free, legal books and papers</title>
+<meta name="description" content="Search research papers, classic books and audiobooks you can read for free. Every link goes to a legal copy.">
+<style>
+:root { --cloth: #5d1a2b; --cloth-dark: #471220; --ink: #221a1c; --soft: #64575a; --line: #e4dcdd; --gold: #f2b632; --link: #8a1f3a; }
+* { box-sizing: border-box; margin: 0; }
+body { background: #fff; color: var(--ink); font: 16px/24px "Source Sans 3", "Segoe UI", system-ui, sans-serif; overflow-x: hidden; }
+button, input { font: inherit; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.hidden { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.in { width: 100%; max-width: 848px; margin: 0 auto; padding: 0 24px; }
+
+header { background: var(--cloth); color: #fff; padding-top: 56px; overflow: hidden; }
+h1 { font-size: clamp(34px, 6vw, 52px); line-height: 1.08; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+header p { margin-top: 12px; max-width: 560px; font-size: 18px; line-height: 28px; color: #f0dfe2; }
+.tabs { display: flex; gap: 4px; margin-top: 32px; }
+.tabs button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 10px 10px 0 0; background: var(--cloth-dark); color: #f0dfe2; font-weight: 600; cursor: pointer; }
+.tabs button[aria-pressed=true] { background: #fff; color: var(--ink); }
+form { display: flex; gap: 8px; padding: 8px; background: #fff; border-radius: 0 12px 12px 12px; }
+form input { flex: 1; min-width: 0; height: 48px; padding: 0 12px; border: 0; border-radius: 6px; color: var(--ink); font-size: 18px; }
+form input::placeholder { color: var(--soft); opacity: 1; }
+form button { height: 48px; padding: 0 24px; border: 0; border-radius: 6px; background: var(--gold); color: var(--ink); font-weight: 600; cursor: pointer; }
+form button:hover { background: #ffc94f; }
+form button:disabled { opacity: .6; cursor: progress; }
+.try { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 12px; color: #f0dfe2; }
+.try button { min-height: 44px; border: 0; background: none; color: #fff; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.shelf { display: flex; align-items: flex-end; gap: 3px; height: 112px; margin-top: 32px; }
+.board { height: 8px; background: var(--cloth-dark); }
+.shelf i { flex: 1 1 0; height: var(--h); background: var(--c); border-radius: 3px 3px 0 0; box-shadow: inset 0 14px 0 -10px rgba(255,255,255,.4), inset 0 -22px 0 -18px rgba(255,255,255,.4); }
+.shelf i.p { flex: 0 0 4px; box-shadow: none; border-radius: 0; }
+.shelf i.t { transform: rotate(-9deg); transform-origin: 0 100%; margin: 0 6px 0 18px; }
+
+main.in { padding-top: 32px; padding-bottom: 64px; }
+#status { color: var(--soft); min-height: 24px; }
+#results { list-style: none; padding: 0; }
+#results li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 32px; align-items: center; padding: 24px 0; border-bottom: 1px solid var(--line); }
+h2 { font-size: 20px; line-height: 28px; font-weight: 600; overflow-wrap: anywhere; }
+.meta, .copy { color: var(--soft); overflow-wrap: anywhere; }
+.copy { font-size: 15px; }
+.go { display: flex; flex-direction: column; gap: 4px; grid-row: 1; grid-column: 2; text-align: center; }
+.go a { display: block; min-width: 128px; padding: 10px 16px; border-radius: 8px; font-weight: 600; text-decoration: none; color: var(--link); }
+.go a:first-child { background: var(--cloth); color: #fff; }
+.go a:first-child:hover { background: var(--cloth-dark); }
+.go a + a:hover { text-decoration: underline; }
+footer { padding: 32px 0 48px; background: #f6f1f1; color: var(--soft); font-size: 15px; }
+footer p + p { margin-top: 8px; }
+footer a { color: var(--link); }
+@media (max-width: 600px) {
+  .shelf .w { display: none; }
+  .in { padding: 0 16px; }
+  header { padding-top: 32px; }
+  form { flex-direction: column; }
+  form input { flex: none; }
+  .shelf { height: 88px; }
+  #results li { grid-template-columns: minmax(0, 1fr); }
+  .go { grid-row: auto; grid-column: 1; flex-direction: row; margin-top: 12px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="in">
+    <h1>Find free, legal books and papers</h1>
+    <p>Read research, classic books and audiobooks without a paywall. Every link goes to a copy that is free to read.</p>
+    <div class="tabs">
+      <button type="button" id="tab-papers" aria-pressed="true">Papers</button>
+      <button type="button" id="tab-books" aria-pressed="false">Books</button>
+    </div>
+    <form id="form" role="search">
+      <label class="sr" for="q">Search</label>
+      <input id="q" name="q" type="search" required minlength="2" maxlength="200" autocomplete="off">
+      <button id="go">Search</button>
+    </form>
+    <div class="try"><span>Try</span><span id="examples"></span></div>
+  </div>
+  <div class="shelf in" aria-hidden="true">
+    <i style="--h:72%;--c:#c9505f"></i><i style="--h:88%;--c:#2f6f73"></i><i class="p" style="--h:60%;--c:#fff"></i><i class="p" style="--h:64%;--c:#f3e3d3"></i><i class="p" style="--h:58%;--c:#fff"></i><i style="--h:66%;--c:#f2b632"></i><i style="--h:94%;--c:#8fa9b8"></i><i class="t" style="--h:74%;--c:#d9774a"></i><i style="--h:80%;--c:#e9d8c0"></i><i style="--h:62%;--c:#2f6f73"></i><i class="p" style="--h:70%;--c:#fff"></i><i class="p" style="--h:66%;--c:#f3e3d3"></i><i style="--h:90%;--c:#c9505f"></i><i style="--h:76%;--c:#394a6d"></i><i style="--h:68%;--c:#f2b632"></i><i style="--h:84%;--c:#e9d8c0"></i>
+    <i class="w" style="--h:70%;--c:#8fa9b8"></i><i class="w" style="--h:92%;--c:#e9d8c0"></i><i class="w" style="--h:78%;--c:#394a6d"></i><i class="w" style="--h:64%;--c:#c9505f"></i><i class="w" style="--h:86%;--c:#f2b632"></i><i class="w" style="--h:74%;--c:#2f6f73"></i><i class="w" style="--h:96%;--c:#d9774a"></i><i class="w" style="--h:68%;--c:#8fa9b8"></i><i class="w" style="--h:82%;--c:#e9d8c0"></i><i class="w" style="--h:76%;--c:#c9505f"></i><i class="w" style="--h:90%;--c:#394a6d"></i><i class="w" style="--h:66%;--c:#2f6f73"></i>
+  </div>
+  <div class="board"></div>
+</header>
+<main class="in">
+  <p id="status" role="status">Search for a topic, a title or a DOI to start.</p>
+  <ul id="results"></ul>
+</main>
+<footer><div class="in">
+  <p>Papers come from <a href="https://openalex.org">OpenAlex</a> and <a href="https://europepmc.org">Europe PMC</a>. Books come from <a href="https://www.gutenberg.org">Project Gutenberg</a>, <a href="https://openlibrary.org">Open Library</a> and <a href="https://librivox.org">LibriVox</a>. This site links to them and stores no copies.</p>
+  <p>Can't find it free? Your library can often borrow a copy for you. <a href="https://rapidapi.com/RecipeScraperPro/api/public-domain-book-finder">Building something? Use the API</a></p>
+</div></footer>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const EXAMPLES = { papers: ['sleep and memory', 'honey bees', 'music and the brain'], books: ['dreams', 'tao te ching', 'Jane Austen'] };
+  const HINT = { papers: 'Topic, title or DOI', books: 'Title, topic or author' };
+  let kind = 'papers', latest = 0;
+
+  // Text from other sites only ever goes in as text, and links must be web links.
+  const el = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text || ''; if (cls) e.className = cls; return e; };
+  const link = (url, text, label) => {
+    if (!/^https?:\/\//i.test(url || '')) return '';
+    const a = el('a', text); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('aria-label', text + ': ' + label);
+    return a;
+  };
+  const people = names => names.length > 3 ? names.slice(0, 3).join(', ') + ' and others' : names.join(', ');
+  const flip = name => name.replace(/\s*\(.*?\)/, '').split(', ').reverse().join(' ');
+
+  function paper(p) {
+    const li = el('li'), info = el('div'), go = el('div', '', 'go'), c = p.free_copy || {};
+    info.append(el('h2', p.title), el('p', [people(p.authors), p.journal, p.year].filter(Boolean).join(' · '), 'meta'));
+    const copy = p.free ? [c.where && 'Free at ' + c.where, c.version, p.cited_by > 0 && 'Cited ' + p.cited_by.toLocaleString() + ' times'] : [p.no_free_copy];
+    info.append(el('p', copy.filter(Boolean).join(' · '), 'copy'));
+    go.append(link(p.read_url, 'Read free', p.title), p.pdf_url && p.pdf_url !== p.read_url ? link(p.pdf_url, 'PDF', p.title) : '');
+    li.append(info, go); return li;
+  }
+  function book(b) {
+    const li = el('li'), info = el('div'), go = el('div', '', 'go'), audio = b.kind === 'audio';
+    info.append(el('h2', b.title), el('p', [people(b.authors.map(a => flip(a.name || ''))), b.year].filter(Boolean).join(' · '), 'meta'), el('p', 'Free at ' + b.source, 'copy'));
+    const d = b.downloads || {};
+    go.append(link(b.read_online, audio ? 'Listen free' : 'Read free', b.title), link(d.epub, 'EPUB', b.title));
+    li.append(info, go); return li;
+  }
+
+  async function getResults(kind, q) {
+    const r = await fetch('/find/search?' + new URLSearchParams({ kind, q }));
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Something went wrong. Please try again.');
+    return data;
+  }
+
+  async function run() {
+    const q = $('q').value.trim(), mine = ++latest;
+    if (q.length < 2) return;
+    $('go').disabled = true; $('status').textContent = 'Searching…'; $('results').replaceChildren();
+    try {
+      const data = await getResults(kind, q);
+      if (mine !== latest) return;
+      const n = data.results.length, down = Object.keys(data.sources || {}).filter(s => data.sources[s] === 'unavailable');
+      $('status').textContent = (n ? `${n} free ${kind === 'papers' ? (n > 1 ? 'papers' : 'paper') : (n > 1 ? 'books' : 'book')} for “${q}”` : `No free copies found for “${q}”. Try fewer or simpler words.`)
+        + (down.length ? `. ${down.join(' and ')} didn't answer, so some may be missing.` : '');
+      if (n === 1 && data.results[0].free === false) $('status').textContent = 'Found the paper, but not a free copy';
+      $('results').replaceChildren(...data.results.map(kind === 'papers' ? paper : book));
+    } catch (e) {
+      if (mine === latest) $('status').textContent = e instanceof TypeError ? "Couldn't connect. Check your internet and try again." : e.message;
+    } finally { if (mine === latest) $('go').disabled = false; }
+  }
+
+  function show(next) {
+    kind = next; latest++; $('go').disabled = false;
+    for (const k of ['papers', 'books']) $('tab-' + k).setAttribute('aria-pressed', k === kind);
+    $('q').placeholder = HINT[kind]; $('results').replaceChildren();
+    $('status').textContent = `Search for ${kind === 'papers' ? 'a topic, a title or a DOI' : 'a title, a topic or an author'} to start.`;
+    $('examples').replaceChildren(...EXAMPLES[kind].flatMap(x => { const b = el('button', x); b.type = 'button'; b.onclick = () => { $('q').value = x; run(); }; b.style.marginRight = '16px'; return [b]; }));
+  }
+  $('tab-papers').onclick = () => { show('papers'); run(); };
+  $('tab-books').onclick = () => { show('books'); run(); };
+  $('form').onsubmit = e => { e.preventDefault(); run(); };
+  show('papers');
+}
+</script>
+</body>
+</html>
