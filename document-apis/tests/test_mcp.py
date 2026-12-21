@@ -59,10 +59,10 @@ def test_mcp_path_without_trailing_slash(client):
     assert "tools" in r.json()["result"]
 
 
-def test_lists_all_nine_tools(client):
+def test_lists_all_eleven_tools(client):
     tools = {t["name"] for t in rpc(client, "tools/list")["result"]["tools"]}
     assert tools == {
-        "search_books", "get_book", "read_book", "recommend_books",
+        "search_books", "get_book", "read_book", "recommend_books", "search_papers", "check_paper",
         "read_pdf", "pdf_chapters", "pdf_info", "summarize_text", "summarize_url",
     }
 
@@ -127,7 +127,7 @@ def test_read_book_passes_chapter(client):
 
 def test_every_tool_is_read_only_and_every_option_is_described(client):
     tools = rpc(client, "tools/list")["result"]["tools"]
-    assert len(tools) == 9
+    assert len(tools) == 11
     for t in tools:
         ann = t.get("annotations") or {}
         assert ann.get("readOnlyHint") is True and ann.get("destructiveHint") is False, t["name"]
@@ -141,5 +141,25 @@ def test_icon_is_served_without_proxy_secret(client):
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
     info = rpc(client, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                       "clientInfo": {"name": "t", "version": "1"}})["result"]["serverInfo"]
-    assert info["version"] == "1.2.0"
+    assert info["version"] == "1.3.0"
     assert info["icons"][0]["src"].endswith("/icon.png")
+
+
+def test_search_papers_sends_filters_to_the_book_finder(client):
+    route = client.mock.get(f"https://{mcp_server.BOOKS_HOST}/papers/search").mock(
+        return_value=httpx.Response(200, json={"count": 1, "results": [{"title": "Sleep", "free": True}]}))
+    result = call(client, "search_papers", {"query": "sleep and memory", "year_from": 2015, "limit": 3})
+    assert not result.get("isError")
+    params = route.calls.last.request.url.params
+    assert params["q"] == "sleep and memory" and params["year_from"] == "2015" and params["limit"] == "3"
+    assert "author" not in params and "year_to" not in params
+    assert route.calls.last.request.headers["X-RapidAPI-Key"] == "test-key"
+
+
+@pytest.mark.parametrize("given", ["10.1126/science.abi8370", "https://doi.org/10.1126/science.abi8370",
+                                   "doi: 10.1126/science.abi8370"])
+def test_check_paper_cleans_the_doi(client, given):
+    route = client.mock.get(f"https://{mcp_server.BOOKS_HOST}/papers/doi/10.1126/science.abi8370").mock(
+        return_value=httpx.Response(200, json={"free": True}))
+    result = call(client, "check_paper", {"doi": given})
+    assert not result.get("isError") and route.called

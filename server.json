@@ -1,9 +1,9 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.dfrausto9/document-apis",
-  "title": "Document APIs: Books, PDFs and Summaries",
-  "description": "Find and read free public-domain books, read PDFs as clean text, and summarize documents.",
-  "version": "1.2.0",
+  "title": "Document APIs: Books, Papers, PDFs and Summaries",
+  "description": "Find free public-domain books and free, legal research papers, read PDFs, and summarize documents.",
+  "version": "1.3.0",
   "repository": {
     "url": "https://github.com/dfrausto9/document-apis",
     "source": "github"

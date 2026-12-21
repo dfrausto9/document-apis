@@ -1,7 +1,7 @@
 """MCP server for the document APIs.
 
-Lets AI apps (Claude, ChatGPT, Cursor and others) use the Public Domain Book Finder,
-Clean PDF Reader and Doc Summarizer as tools.
+Lets AI apps (Claude, ChatGPT, Cursor and others) use the Public Domain Book Finder
+(books and free research papers), Clean PDF Reader and Doc Summarizer as tools.
 
 Every tool call goes through RapidAPI with the caller's own RapidAPI key, so plans,
 usage limits and billing work exactly like normal API traffic. People connect with:
@@ -10,6 +10,8 @@ usage limits and billing work exactly like normal API traffic. People connect wi
     Header: X-RapidAPI-Key: <their RapidAPI key>
 """
 import os
+import re
+from urllib.parse import quote
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -31,15 +33,16 @@ SIGNUP_HELP = (
 
 mcp = MCPServer(
     name="Document APIs",
-    title="Public Domain Books, PDF Reader and Summarizer",
-    description="Find and read free public-domain books, read PDFs as clean text, and summarize documents.",
+    title="Free Books, Papers, PDF Reader and Summarizer",
+    description="Find free public-domain books and free, legal research papers, read PDFs as clean text, and summarize documents.",
     instructions=(
         "Use search_books to find free, legal public-domain books and audiobooks, then get_book or "
         "read_book with the id it returns (like gutenberg:1342). Use recommend_books for 'what should I "
-        "read next'. Use read_pdf, pdf_chapters and pdf_info for PDF links. Use summarize_text or "
+        "read next'. Use search_papers to find free, legal copies of research papers by topic, title or "
+        "author, and check_paper with a DOI to see if one exact paper has a free copy. Use read_pdf, pdf_chapters and pdf_info for PDF links. Use summarize_text or "
         "summarize_url to summarize writing."
     ),
-    version="1.2.0",
+    version="1.3.0",
     website_url="https://rapidapi.com/RecipeScraperPro/api/public-domain-book-finder",
     icons=[Icon(src="https://document-apis.onrender.com/icon.png", mime_type="image/png", sizes=["256x256"])],
 )
@@ -139,6 +142,38 @@ async def recommend_books(
     """'What should I read next?' Free public-domain books similar to this one, plus books other
     readers saved alongside it. Paid RapidAPI plans get longer lists."""
     return await _call(ctx, BOOKS_HOST, "GET", f"/recommend/{book_id}", {"same_language": same_language})
+
+
+# Free Paper Finder
+
+@mcp.tool(title="Search free research papers", annotations=READ_ONLY)
+async def search_papers(
+    ctx: Context,
+    query: Annotated[str, Field(description="Topic, title or DOI, such as 'sleep and memory' or '10.1126/science.abi8370'. Can be empty if author is given.")] = "",
+    author: Annotated[str | None, Field(description="Author name, such as 'Jan Born'.")] = None,
+    year_from: Annotated[int | None, Field(ge=1500, le=2100, description="Only papers published in or after this year.")] = None,
+    year_to: Annotated[int | None, Field(ge=1500, le=2100, description="Only papers published in or before this year.")] = None,
+    limit: Annotated[int, Field(ge=1, le=30, description="How many results to return, 1 to 30.")] = 9,
+) -> dict:
+    """Find research papers you can read for free, legally, from OpenAlex (every subject) and
+    Europe PMC (health and life sciences). Each result has read_url, pdf_url when there is one,
+    and free_copy (where the free copy lives, which version and its license). Retracted papers
+    and shadow libraries are never returned."""
+    return await _call(ctx, BOOKS_HOST, "GET", "/papers/search", {
+        "q": query, "author": author, "year_from": year_from, "year_to": year_to,
+        "limit": max(1, min(limit, 30)),
+    })
+
+
+@mcp.tool(title="Check one paper for a free copy", annotations=READ_ONLY)
+async def check_paper(
+    ctx: Context,
+    doi: Annotated[str, Field(description="The paper's DOI, such as 10.1126/science.abi8370. A doi.org link works too.")],
+) -> dict:
+    """Is there a free, legal copy of this exact paper? free is true with its links when there
+    is one; when there isn't, the answer suggests a library or emailing the authors."""
+    doi = re.sub(r"^(https?://(dx\.)?doi\.org/|doi:\s*)", "", doi.strip(), flags=re.I)
+    return await _call(ctx, BOOKS_HOST, "GET", f"/papers/doi/{quote(doi, safe='/')}")
 
 
 # Clean PDF Reader
