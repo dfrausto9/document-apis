@@ -131,3 +131,12 @@ def test_find_page_is_public_but_limited(monkeypatch):
     monkeypatch.setattr(find_page, "PAPERS_PER_DAY", find_page._day["papers"])
     r = client.get("/find/search?q=sleep", headers={"X-Forwarded-For": "8.8.8.8"})
     assert r.status_code == 429 and "tomorrow" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("raw,clean", [
+    ("Rise in CO<sub>2</sub> levels", "Rise in CO2 levels"),
+    ("Rise in CO&lt;sub&gt;2&lt;/sub&gt;", "Rise in CO2"),
+    ("The moss <i>Tomentypnum nitens</i>", "The moss Tomentypnum nitens"),
+    ("Salt &amp;amp; pepper", "Salt & pepper"), (None, "")])
+def test_titles_lose_formatting_code(raw, clean):
+    assert papers.plain_title(raw) == clean

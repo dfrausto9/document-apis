@@ -13,6 +13,7 @@ import asyncio
 import logging
 import os
 import re
+from html import unescape
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -47,6 +48,15 @@ def clean_doi(value: str | None) -> str | None:
     return v if DOI.match(v) else None
 
 
+def plain_title(value: str | None) -> str:
+    """Titles can hold HTML, sometimes escaped twice (&lt;sub&gt;2&lt;/sub&gt;). Keep the words only."""
+    text = value or ""
+    for _ in range(3):
+        text = unescape(text)
+    text = re.sub(r"<[^>]{0,200}>", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def safe_link(url: str | None) -> str | None:
     """Only web links, and never a shadow library."""
     try:
@@ -72,7 +82,7 @@ def normalize_openalex(w: dict) -> dict | None:
     doi = clean_doi(w.get("doi"))
     names = [(a.get("author") or {}).get("display_name") or a.get("raw_author_name") for a in w.get("authorships") or []]
     return {
-        "title": sources._plain(w["display_name"]),
+        "title": plain_title(w["display_name"]),
         "authors": [n for n in names if n][:9],
         "year": w.get("publication_year"),
         "journal": journal.get("display_name"),
@@ -92,7 +102,7 @@ def normalize_openalex(w: dict) -> dict | None:
 
 
 def normalize_europepmc(r: dict) -> dict | None:
-    title = sources._plain(r.get("title")).rstrip(".")
+    title = plain_title(r.get("title")).rstrip(".")
     pmcid = r.get("pmcid")
     if not title or not pmcid or not re.fullmatch(r"PMC\d+", pmcid):
         return None
