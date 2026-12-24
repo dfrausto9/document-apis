@@ -1,5 +1,8 @@
 """MCP server tests: RapidAPI is mocked, so nothing leaves the machine."""
+import hashlib
+import hmac
 import json
+import logging
 
 import httpx
 import pytest
@@ -163,3 +166,108 @@ def test_check_paper_cleans_the_doi(client, given):
         return_value=httpx.Response(200, json={"free": True}))
     result = call(client, "check_paper", {"doi": given})
     assert not result.get("isError") and route.called
+
+
+# ---------- usage logging ----------
+
+TEXT = ("These are my private words about the river. The river floods every spring and feeds the valley. "
+        "Farmers plant maize after the water goes down. The harvest is shared between the three villages. "
+        "Every autumn the children help to carry the dry ears home and store them for winter.")
+SECRET_BITS = ("test-key", "my private words", "example.com", "secret-file")
+
+
+def tool_lines(caplog):
+    return [json.loads(r.getMessage().split(" ", 1)[1]) for r in caplog.records
+            if r.getMessage().startswith("tool_call ")]
+
+
+@pytest.fixture
+def logged(caplog, monkeypatch):
+    monkeypatch.setenv("LOG_SALT", "pepper")
+    caplog.set_level(logging.INFO)
+    return lambda: tool_lines(caplog)
+
+
+def hashed(value):
+    return hmac.new(b"pepper", value.encode(), hashlib.sha256).hexdigest()[:12]
+
+
+def through_rapidapi(client, host, user="dani", plan="PRO"):
+    """Stand in for RapidAPI: add its headers and pass the request on to this same app."""
+    async def forward(request):
+        headers = {k: v for k, v in request.headers.items() if k not in ("host", "x-rapidapi-key")}
+        headers |= {"X-RapidAPI-Proxy-Secret": "secret-a", "X-RapidAPI-User": user,
+                    "X-RapidAPI-Subscription": plan}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://backend") as http:
+            r = await http.request(request.method, request.url.raw_path.decode(),
+                                   headers=headers, content=request.content)
+        return httpx.Response(r.status_code, content=r.content, headers={"content-type": "application/json"})
+
+    client.mock.route(host=host).mock(side_effect=forward)
+
+
+def test_successful_call_logs_one_line_with_plan_and_user_from_rapidapi(client, logged, caplog):
+    through_rapidapi(client, mcp_server.SUMMARIZER_HOST)
+    result = call(client, "summarize_text", {"text": TEXT})
+    assert not result.get("isError"), result
+    [line] = logged()  # one line: the request that came back through RapidAPI isn't counted as rest
+    assert list(line) == ["event", "tool", "ok", "error_kind", "plan", "user", "via", "ms"]
+    assert isinstance(line.pop("ms"), int)
+    assert line == {"event": "tool_call", "tool": "summarize_text", "ok": True, "error_kind": None,
+                    "plan": "PRO", "user": hashed("dani"), "via": "mcp"}
+    ours = [r.getMessage() for r in caplog.records if r.name == "bookfinder.usage"]
+    assert not any(bit in m for m in ours for bit in SECRET_BITS)
+
+
+def test_plan_can_come_from_the_response_header_and_user_from_the_key(client, logged):
+    client.mock.get(f"https://{mcp_server.BOOKS_HOST}/book/gutenberg:5").mock(
+        return_value=httpx.Response(200, json={}, headers={"X-RapidAPI-Subscription": "ultra"}))
+    call(client, "get_book", {"book_id": "gutenberg:5"})
+    [line] = logged()
+    assert line["plan"] == "ULTRA" and line["user"] == hashed("test-key")
+
+
+def test_missing_key_is_logged_as_no_key(client, logged):
+    call(client, "search_books", {"query": "my private words"}, headers={})
+    [line] = logged()
+    assert (line["ok"], line["error_kind"], line["plan"]) == (False, "no_key", "none")
+    assert "user" not in line
+
+
+@pytest.mark.parametrize("status,body,kind", [
+    (403, {"message": "You are not subscribed to this API."}, "not_subscribed"),
+    (429, {"message": "Too many requests"}, "plan_limit"),
+    (500, {"detail": "my private words secret-file"}, "other"),
+])
+def test_rapidapi_errors_are_classified(client, logged, status, body, kind):
+    client.mock.get(f"https://{mcp_server.BOOKS_HOST}/book/gutenberg:6").mock(
+        return_value=httpx.Response(status, json=body))
+    call(client, "get_book", {"book_id": "gutenberg:6"})
+    [line] = logged()
+    assert (line["ok"], line["error_kind"], line["plan"]) == (False, kind, "unknown")
+
+
+@pytest.mark.parametrize("params,tool", [
+    ({"name": "read_pdf", "arguments": {"url": "https://example.com/secret-file.pdf", "page": 0}}, "read_pdf"),
+    ({"name": "my private words", "arguments": {}}, "unknown"),
+    ({"name": "get_book", "arguments": "my private words"}, "get_book"),
+])
+def test_calls_rejected_before_the_tool_runs_are_logged_too(client, logged, params, tool):
+    rpc(client, "tools/call", params, KEY)
+    [line] = logged()
+    assert (line["tool"], line["ok"], line["error_kind"]) == (tool, False, "other")
+    assert not any(bit in json.dumps(line) for bit in SECRET_BITS)
+
+
+def test_without_log_salt_user_is_left_out(client, logged, monkeypatch):
+    monkeypatch.delenv("LOG_SALT")
+    call(client, "search_books", {"query": "x"}, headers={})
+    client.mock.get(f"https://{mcp_server.BOOKS_HOST}/book/gutenberg:7").mock(
+        return_value=httpx.Response(200, json={}))
+    call(client, "get_book", {"book_id": "gutenberg:7"})
+    assert len(logged()) == 2 and not any("user" in line for line in logged())
+
+
+def test_listing_tools_is_not_logged(client, logged):
+    rpc(client, "tools/list")
+    assert logged() == []

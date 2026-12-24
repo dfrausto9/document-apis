@@ -157,6 +157,32 @@ Each person connects with their own RapidAPI key in an `X-RapidAPI-Key` header (
 out through RapidAPI, so plans, usage limits and billing work the same as normal API calls. Without a key,
 the tools explain how to get one. The saved lists (`/shelf`) aren't offered as tools yet.
 
+## Usage log
+Every MCP tool call, and every REST request that arrives through RapidAPI, writes one line to the app log:
+
+```
+tool_call {"event":"tool_call","tool":"search_books","ok":true,"error_kind":null,"plan":"BASIC","user":"3f9a1c0b7d2e","via":"mcp","ms":231}
+```
+
+| Field | Values |
+|---|---|
+| `tool` | The MCP tool name. REST requests use the matching tool name; endpoints with no tool use their function name (`shelf_overview`). `unknown` when an MCP client asks for a tool that doesn't exist |
+| `ok` | `true` or `false` |
+| `error_kind` | `null`, `no_key`, `not_subscribed`, `plan_limit` (any 429) or `other` (includes the shelf's own list and book limits) |
+| `plan` | `BASIC`, `PRO`, `ULTRA`, `MEGA`; `none` when no key was sent; `unknown` when a key was sent but RapidAPI didn't say the plan (it refused the call, the tool never called out, or it's a custom plan) |
+| `user` | 12 hex characters of HMAC-SHA256 of the RapidAPI user name, keyed with `LOG_SALT`. An MCP call that never comes back through RapidAPI is hashed from the key instead, so that hash differs from the same person's usual one. Left out without `LOG_SALT` or with no key |
+| `via` | `mcp` or `rest` |
+| `ms` | Time taken |
+
+The line never holds the key, the caller's text, URLs, file names or document contents. (Other log
+lines, such as uvicorn's access log, are not covered by this.)
+
+Reading the numbers:
+- RapidAPI turns away missing keys, unsubscribed keys and used-up quotas before they reach this server,
+  so `rest` lines almost never show those. Don't compare error rates between `rest` and `mcp` directly.
+- An MCP call comes back through RapidAPI as a REST request. It carries a one-off `X-Mcp-Call-Id` header
+  so it isn't counted twice. This assumes one server process and that RapidAPI passes the header on.
+
 ## Run locally
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
@@ -165,6 +191,7 @@ uvicorn app.main:app --reload
 ```
 
 ## Environment variables
+- `LOG_SALT`: a long random secret used to hash user names in the usage log. Without it, lines have no `user` field. Changing it changes everyone's hash.
 - `RAPIDAPI_PROXY_SECRET`: when set, only requests coming through RapidAPI are accepted (`/health` stays open).
 - `DATABASE_URL`: Postgres connection string for saved lists (e.g. Supabase's Session pooler string). Without it, `/shelf` answers 503 and everything else works as before.
 - `SHELF_SQLITE_PATH`: local alternative to `DATABASE_URL` for trying the shelf on your own computer.

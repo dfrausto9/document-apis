@@ -23,7 +23,7 @@ from .summarizer import router as summarize_router
 from .shelf import router as shelf_router
 from .recommend_api import router as recommend_router
 from .papers import router as papers_router
-from . import find_page
+from . import find_page, usage_log
 from .mcp_server import build_app as build_mcp_app, mcp
 
 log = logging.getLogger("bookfinder")
@@ -99,6 +99,21 @@ async def rapidapi_guard(request: Request, call_next):
         if request.headers.get("X-RapidAPI-Proxy-Secret") not in allowed:
             return JSONResponse({"error": "Please call this API through RapidAPI."}, status_code=403)
     return await call_next(request)
+
+
+def _from_rapidapi(request: Request) -> bool:
+    """Did this request come through the RapidAPI proxy?"""
+    allowed = {s.strip() for s in PROXY_SECRET.split(",") if s.strip()}
+    given = request.headers.get("X-RapidAPI-Proxy-Secret")
+    return given in allowed if allowed else given is not None
+
+
+@app.middleware("http")
+async def rest_usage_log(request: Request, call_next):
+    """Added after rapidapi_guard, so it wraps it. See usage_log.py."""
+    if not _from_rapidapi(request) or request.url.path in OPEN_PATHS:
+        return await call_next(request)
+    return await usage_log.log_rest(request, call_next)
 
 
 def _norm(s: str) -> str:
