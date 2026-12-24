@@ -9,7 +9,7 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
-from app import main, mcp_server
+from app import ai_summary, find_page, free_tier, main, mcp_server, papers
 from app.main import app
 
 HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
@@ -100,7 +100,7 @@ def test_pdf_tool_uses_pdf_host(client):
 
 
 def test_missing_key_explains_how_to_get_one(client):
-    result = call(client, "search_books", {"query": "x"}, headers={})
+    result = call(client, "get_book", {"book_id": "gutenberg:1"}, headers={})
     assert result["isError"]
     assert "RapidAPI key" in result["content"][0]["text"]
 
@@ -144,7 +144,7 @@ def test_icon_is_served_without_proxy_secret(client):
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
     info = rpc(client, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                       "clientInfo": {"name": "t", "version": "1"}})["result"]["serverInfo"]
-    assert info["version"] == "1.3.0"
+    assert info["version"] == "1.4.0"
     assert info["icons"][0]["src"].endswith("/icon.png")
 
 
@@ -228,7 +228,7 @@ def test_plan_can_come_from_the_response_header_and_user_from_the_key(client, lo
 
 
 def test_missing_key_is_logged_as_no_key(client, logged):
-    call(client, "search_books", {"query": "my private words"}, headers={})
+    call(client, "get_book", {"book_id": "gutenberg:1"}, headers={})
     [line] = logged()
     assert (line["ok"], line["error_kind"], line["plan"]) == (False, "no_key", "none")
     assert "user" not in line
@@ -261,7 +261,7 @@ def test_calls_rejected_before_the_tool_runs_are_logged_too(client, logged, para
 
 def test_without_log_salt_user_is_left_out(client, logged, monkeypatch):
     monkeypatch.delenv("LOG_SALT")
-    call(client, "search_books", {"query": "x"}, headers={})
+    call(client, "get_book", {"book_id": "gutenberg:1"}, headers={})
     client.mock.get(f"https://{mcp_server.BOOKS_HOST}/book/gutenberg:7").mock(
         return_value=httpx.Response(200, json={}))
     call(client, "get_book", {"book_id": "gutenberg:7"})
@@ -271,3 +271,101 @@ def test_without_log_salt_user_is_left_out(client, logged, monkeypatch):
 def test_listing_tools_is_not_logged(client, logged):
     rpc(client, "tools/list")
     assert logged() == []
+
+
+# ---------- free tries without a key ----------
+
+@pytest.fixture
+def free(client, monkeypatch):
+    free_tier.reset()
+    find_page.reset()
+    seen = []
+
+    async def books(**kwargs):
+        seen.append(kwargs)
+        return {"count": 0, "results": []}
+
+    async def found_papers(q, author=None, year_from=None, year_to=None, limit=9):
+        return {"count": 0, "results": []}
+
+    monkeypatch.setattr(main, "search", books)
+    monkeypatch.setattr(papers, "find", found_papers)
+    yield seen
+    free_tier.reset()
+    find_page.reset()
+
+
+def anon(client, name, arguments, ip="203.0.113.5"):
+    return call(client, name, arguments, headers={"X-Forwarded-For": ip})
+
+
+def text_of(result):
+    return result["content"][0]["text"]
+
+
+def test_no_key_gets_three_searches_then_a_link_to_the_right_listing(client, free, logged):
+    for left in (2, 1, 0):
+        result = anon(client, "search_books", {"query": "my private words"})
+        assert not result.get("isError"), result
+        assert json.loads(text_of(result))["free_tier"]["left_today"] == left
+    refused = anon(client, "search_books", {"query": "x"})
+    assert refused["isError"]
+    assert "https://rapidapi.com/RecipeScraperPro/api/public-domain-book-finder/pricing" in text_of(refused)
+    assert not anon(client, "search_books", {"query": "x"}, ip="203.0.113.6").get("isError")
+    lines = logged()
+    assert [(l["ok"], l["error_kind"], l["plan"], l.get("free")) for l in lines[:4]] == [
+        (True, None, "none", True)] * 3 + [(False, "no_key", "none", None)]
+
+
+def test_book_and_paper_searches_share_the_allowance(client, free):
+    anon(client, "search_books", {"query": "x"})
+    anon(client, "search_papers", {"query": "x"})
+    anon(client, "search_papers", {"query": "x"})
+    assert anon(client, "search_books", {"query": "x"})["isError"]
+
+
+def test_free_summaries_are_short_and_never_ai(client, free, monkeypatch):
+    async def no_ai(*_a, **_k):
+        raise AssertionError("AI must not run for free calls")
+
+    monkeypatch.setattr(ai_summary, "apply", no_ai)
+    result = anon(client, "summarize_text", {"text": TEXT, "length": "long", "mode": "ai"})
+    assert not result.get("isError"), result
+    body = json.loads(text_of(result))
+    assert body["mode"] == "extractive" and body["summary"] and body["free_tier"]["left_today"] == 2
+
+
+def test_long_text_needs_a_key(client, free):
+    result = anon(client, "summarize_text", {"text": "word " * 5000})
+    assert result["isError"] and "clean" not in text_of(result) and "doc-summarizer/pricing" in text_of(result)
+
+
+def test_other_tools_still_need_a_key_and_link_to_their_listing(client, free):
+    result = anon(client, "read_pdf", {"url": "https://example.com/a.pdf"})
+    assert result["isError"] and "clean-pdf-reader/pricing" in text_of(result)
+
+
+def test_there_is_a_daily_cap_for_everyone_together(client, free, monkeypatch):
+    monkeypatch.setattr(free_tier, "TOTAL_PER_DAY", 2)
+    anon(client, "search_books", {"query": "x"}, ip="203.0.113.1")
+    anon(client, "search_books", {"query": "x"}, ip="203.0.113.2")
+    assert anon(client, "search_books", {"query": "x"}, ip="203.0.113.3")["isError"]
+
+
+def test_the_allowance_comes_back_the_next_day(client, free, monkeypatch):
+    for _ in range(3):
+        anon(client, "search_books", {"query": "x"})
+    monkeypatch.setattr(free_tier, "_today", lambda: "2099-01-01")
+    assert not anon(client, "search_books", {"query": "x"}).get("isError")
+
+
+def test_free_searches_keep_the_api_length_limits(client, free):
+    anon(client, "search_books", {"query": "q" * 5000, "author": "a" * 5000})
+    assert len(free[0]["q"]) == 200 and len(free[0]["author"]) == 120
+
+
+@pytest.mark.parametrize("path,status", [
+    ("/robots.txt", 200), ("/.well-known/glama.json", 404), ("/.well-known/oauth-protected-resource", 404),
+])
+def test_directories_are_not_refused(client, path, status):
+    assert client.get(path).status_code == status

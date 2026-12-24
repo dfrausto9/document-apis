@@ -13,7 +13,7 @@ import unicodedata
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
 from . import gutenberg, sources
 from .cache import TTLCache
@@ -68,7 +68,7 @@ app.include_router(find_page.router)
 app.mount("/mcp", mcp_app)  # MCP server: tool calls go back out through RapidAPI with the caller's key
 
 PROXY_SECRET = os.getenv("RAPIDAPI_PROXY_SECRET", "")
-OPEN_PATHS = {"/", "/health", "/docs", "/openapi.json", "/redoc", "/icon.png"} | find_page.PATHS
+OPEN_PATHS = {"/", "/health", "/docs", "/openapi.json", "/redoc", "/icon.png", "/robots.txt"} | find_page.PATHS
 
 search_cache = TTLCache(ttl_seconds=6 * 3600, max_items=800)
 book_cache = TTLCache(ttl_seconds=24 * 3600, max_items=800)
@@ -95,7 +95,9 @@ async def rapidapi_guard(request: Request, call_next):
         # Serve /mcp directly instead of redirecting to /mcp/ (some MCP clients don't follow redirects).
         request.scope["path"] = "/mcp/"
         request.scope["raw_path"] = b"/mcp/"
-    if allowed and path not in OPEN_PATHS and not is_mcp:
+    # Directories and AI apps probe /.well-known/; a plain 404 tells them more than "refused".
+    is_public = path in OPEN_PATHS or path.startswith("/.well-known/")
+    if allowed and not is_public and not is_mcp:
         if request.headers.get("X-RapidAPI-Proxy-Secret") not in allowed:
             return JSONResponse({"error": "Please call this API through RapidAPI."}, status_code=403)
     return await call_next(request)
@@ -190,6 +192,11 @@ ICON = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "icon.
 async def icon():
     """The server icon shown in MCP directories and AI apps."""
     return FileResponse(ICON, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/robots.txt", include_in_schema=False)
+async def robots():
+    return PlainTextResponse("User-agent: *\nAllow: /\n")
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])

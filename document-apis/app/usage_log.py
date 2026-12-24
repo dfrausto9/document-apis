@@ -59,16 +59,26 @@ def saw_response(headers) -> None:
         call["plan"] = _plan(headers.get("X-RapidAPI-Subscription"))
 
 
+def mark_free() -> None:
+    """This MCP call was answered from the free allowance, without a key."""
+    call = _current.get()
+    if call:
+        call["free"] = True
+
+
 def _plan(value: str | None) -> str:
     value = (value or "").strip().upper()
     return value if value in PLANS else "unknown"
 
 
-def _write(tool: str, error_kind: str | None, plan: str, who: str | None, via: str, started: float) -> None:
+def _write(tool: str, error_kind: str | None, plan: str, who: str | None, via: str, started: float,
+           free: bool = False) -> None:
     line = {"event": "tool_call", "tool": tool, "ok": error_kind is None, "error_kind": error_kind, "plan": plan}
     salt = os.getenv("LOG_SALT")
     if salt and who:
         line["user"] = hmac.new(salt.encode(), who.encode(), hashlib.sha256).hexdigest()[:12]
+    if free:
+        line["free"] = True
     line |= {"via": via, "ms": round((time.perf_counter() - started) * 1000)}
     log.info("tool_call %s", json.dumps(line, separators=(",", ":")))
 
@@ -106,11 +116,12 @@ def install_mcp(mcp, api_key, not_subscribed: str, plan_limit: str, no_key: str)
         if not result.get("isError"):
             return None
         text = " ".join(c.get("text", "") for c in result.get("content", []))
-        # Order matters: the not-subscribed message ends with the no-key one.
-        for message, kind in ((not_subscribed, "not_subscribed"), (plan_limit, "plan_limit"), (no_key, "no_key")):
-            if text.endswith(message):
-                return kind
-        return "other"
+        # Order matters: the not-subscribed message also contains the no-key one.
+        if not_subscribed in text:
+            return "not_subscribed"
+        if text.endswith(plan_limit):
+            return "plan_limit"
+        return "no_key" if text.endswith(no_key) else "other"
 
     async def middleware(ctx, call_next):
         if ctx.method != "tools/call" or ctx.request_id is None:
@@ -131,6 +142,6 @@ def install_mcp(mcp, api_key, not_subscribed: str, plan_limit: str, no_key: str)
         finally:
             _current.reset(token)
             del _pending[call["id"]]
-            _write(tool, kind, call["plan"], call["user"], "mcp", started)
+            _write(tool, kind, call["plan"], call["user"], "mcp", started, call.get("free", False))
 
     mcp.middleware.append(middleware)

@@ -154,8 +154,13 @@ AI apps can connect to `https://<your-render-app>.onrender.com/mcp` (Streamable 
 `summarize_text` and `summarize_url`.
 
 Each person connects with their own RapidAPI key in an `X-RapidAPI-Key` header (`X-API-Key` or `Authorization: Bearer <key>` also work, for apps that only allow standard header names). Every tool call goes back
-out through RapidAPI, so plans, usage limits and billing work the same as normal API calls. Without a key,
-the tools explain how to get one. The saved lists (`/shelf`) aren't offered as tools yet.
+out through RapidAPI, so plans, usage limits and billing work the same as normal API calls.
+
+**Free tries without a key:** `search_books` and `search_papers` (3 a day together) and `summarize_text`
+(3 a day, short, never AI, up to 20,000 characters). After that, and for every other tool, the answer links
+to that API's plans and prices. Visitors are told apart by network address, which some AI apps share and
+which can be faked, so there is also a daily total for everyone. Counts restart when the server does.
+ The saved lists (`/shelf`) aren't offered as tools yet.
 
 ## Usage log
 Every MCP tool call, and every REST request that arrives through RapidAPI, writes one line to the app log:
@@ -171,6 +176,7 @@ tool_call {"event":"tool_call","tool":"search_books","ok":true,"error_kind":null
 | `error_kind` | `null`, `no_key`, `not_subscribed`, `plan_limit` (any 429) or `other` (includes the shelf's own list and book limits) |
 | `plan` | `BASIC`, `PRO`, `ULTRA`, `MEGA`; `none` when no key was sent; `unknown` when a key was sent but RapidAPI didn't say the plan (it refused the call, the tool never called out, or it's a custom plan) |
 | `user` | 12 hex characters of HMAC-SHA256 of the RapidAPI user name, keyed with `LOG_SALT`. An MCP call that never comes back through RapidAPI is hashed from the key instead, so that hash differs from the same person's usual one. Left out without `LOG_SALT` or with no key |
+| `free` | `true` only on calls answered from the free tries (`plan` is `none`); left out otherwise |
 | `via` | `mcp` or `rest` |
 | `ms` | Time taken |
 
@@ -203,4 +209,5 @@ uvicorn app.main:app --reload
 - `AI_SUMMARY_MODEL`: the OpenRouter model for AI summaries (default `z-ai/glm-5.3-flash`).
 - `AI_BASIC_PER_MONTH`: free AI summaries a month on the Basic plan (default 3).
 - `OPENALEX_API_KEY`: free key from openalex.org/settings/api. Covers about 1,000 paper searches a day; without it, about 100.
-- `FIND_PER_MINUTE`, `FIND_PAPERS_PER_DAY`: limits for the public `/find` page.
+- `FIND_PER_MINUTE`, `FIND_PAPERS_PER_DAY`: limits for the public `/find` page. Free paper searches through MCP count toward the paper limit too.
+- `FREE_PER_DAY` (default 3), `FREE_TOTAL_PER_DAY` (default 300): free tries without a key. `FREE_PER_DAY=0` turns them off.
