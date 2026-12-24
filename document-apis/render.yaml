@@ -19,3 +19,5 @@ services:
         sync: false
       - key: OPENALEX_API_KEY   # free key from openalex.org/settings/api, for paper search
         sync: false
+      - key: LOG_SALT   # long random secret for the anonymous user id in the usage log
+        sync: false

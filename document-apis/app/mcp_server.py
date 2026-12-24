@@ -22,6 +22,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import Icon, ToolAnnotations
 from pydantic import Field
 
+from . import usage_log
+
 BOOKS_HOST = os.getenv("RAPIDAPI_HOST_BOOKS", "public-domain-book-finder.p.rapidapi.com")
 PDF_HOST = os.getenv("RAPIDAPI_HOST_PDF", "clean-pdf-reader.p.rapidapi.com")
 SUMMARIZER_HOST = os.getenv("RAPIDAPI_HOST_SUMMARIZER", "doc-summarizer.p.rapidapi.com")
@@ -30,6 +32,8 @@ SIGNUP_HELP = (
     "This tool needs a RapidAPI key. Subscribe to the API on RapidAPI (there is a free Basic plan), "
     "then add your key to this MCP server's connection settings."
 )
+NOT_SUBSCRIBED = f"Your RapidAPI key isn't subscribed to this API yet. {SIGNUP_HELP}"
+PLAN_LIMIT = "You've reached your plan's limit on RapidAPI. Upgrading your plan raises it."
 
 mcp = MCPServer(
     name="Document APIs",
@@ -48,14 +52,17 @@ mcp = MCPServer(
 )
 
 
-async def _call(ctx: Context, host: str, method: str, path: str,
-                params: dict | None = None, body: dict | None = None) -> dict[str, Any]:
-    headers = ctx.headers or {}
-    # Accept the RapidAPI key under its own header name or the standard ones,
-    # since some AI apps only allow common header names like X-API-Key or Authorization.
+def api_key(headers) -> str | None:
+    """The caller's RapidAPI key. Accepted under its own header name or the standard ones,
+    since some AI apps only allow common header names like X-API-Key or Authorization."""
     auth = headers.get("authorization") or ""
     bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else None
-    key = headers.get("x-rapidapi-key") or headers.get("x-api-key") or bearer
+    return headers.get("x-rapidapi-key") or headers.get("x-api-key") or bearer
+
+
+async def _call(ctx: Context, host: str, method: str, path: str,
+                params: dict | None = None, body: dict | None = None) -> dict[str, Any]:
+    key = api_key(ctx.headers or {})
     if not key:
         raise ToolError(SIGNUP_HELP)
     clean_params = {k: v for k, v in (params or {}).items() if v is not None}
@@ -63,19 +70,20 @@ async def _call(ctx: Context, host: str, method: str, path: str,
         async with httpx.AsyncClient(timeout=60) as http:
             r = await http.request(
                 method, f"https://{host}{path}", params=clean_params, json=body,
-                headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": host},
+                headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": host, **usage_log.outgoing_headers()},
             )
     except httpx.HTTPError:
         raise ToolError("The API didn't answer just now. Please try again in a minute.")
+    usage_log.saw_response(r.headers)
     try:
         data = r.json()
     except ValueError:
         data = {"error": r.text[:500]}
     if r.status_code >= 400:
         if r.status_code in (401, 403) and "subscribed" in r.text.lower():
-            raise ToolError(f"Your RapidAPI key isn't subscribed to this API yet. {SIGNUP_HELP}")
+            raise ToolError(NOT_SUBSCRIBED)
         if r.status_code == 429:
-            raise ToolError("You've reached your plan's limit on RapidAPI. Upgrading your plan raises it.")
+            raise ToolError(PLAN_LIMIT)
         detail = data.get("detail") or data.get("error") or data.get("message") or data
         raise ToolError(f"Error {r.status_code}: {detail}")
     return data
@@ -238,6 +246,9 @@ async def summarize_url(
     summary of each section."""
     return await _call(ctx, SUMMARIZER_HOST, "GET", "/summarize/url",
                        {"url": url, "length": length, "mode": mode})
+
+
+usage_log.install_mcp(mcp, api_key, NOT_SUBSCRIBED, PLAN_LIMIT, SIGNUP_HELP)
 
 
 def build_app():
