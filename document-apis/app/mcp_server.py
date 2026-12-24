@@ -15,6 +15,7 @@ from urllib.parse import quote
 from typing import Annotated, Any, Literal
 
 import httpx
+from fastapi import HTTPException
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
@@ -22,11 +23,14 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import Icon, ToolAnnotations
 from pydantic import Field
 
-from . import usage_log
+from . import free_tier, usage_log
 
 BOOKS_HOST = os.getenv("RAPIDAPI_HOST_BOOKS", "public-domain-book-finder.p.rapidapi.com")
 PDF_HOST = os.getenv("RAPIDAPI_HOST_PDF", "clean-pdf-reader.p.rapidapi.com")
 SUMMARIZER_HOST = os.getenv("RAPIDAPI_HOST_SUMMARIZER", "doc-summarizer.p.rapidapi.com")
+
+LISTINGS = {BOOKS_HOST: "public-domain-book-finder", PDF_HOST: "clean-pdf-reader",
+            SUMMARIZER_HOST: "doc-summarizer"}
 
 SIGNUP_HELP = (
     "This tool needs a RapidAPI key. Subscribe to the API on RapidAPI (there is a free Basic plan), "
@@ -34,6 +38,15 @@ SIGNUP_HELP = (
 )
 NOT_SUBSCRIBED = f"Your RapidAPI key isn't subscribed to this API yet. {SIGNUP_HELP}"
 PLAN_LIMIT = "You've reached your plan's limit on RapidAPI. Upgrading your plan raises it."
+
+
+def pricing_url(host: str) -> str:
+    return f"https://rapidapi.com/RecipeScraperPro/api/{LISTINGS[host]}/pricing"
+
+
+def signup_help(host: str, why: str = "") -> str:
+    # Ends with SIGNUP_HELP: that is how the usage log recognises a "no key" answer.
+    return f"{why} Plans and prices: {pricing_url(host)} . {SIGNUP_HELP}".strip()
 
 mcp = MCPServer(
     name="Document APIs",
@@ -44,9 +57,10 @@ mcp = MCPServer(
         "read_book with the id it returns (like gutenberg:1342). Use recommend_books for 'what should I "
         "read next'. Use search_papers to find free, legal copies of research papers by topic, title or "
         "author, and check_paper with a DOI to see if one exact paper has a free copy. Use read_pdf, pdf_chapters and pdf_info for PDF links. Use summarize_text or "
-        "summarize_url to summarize writing."
+        "summarize_url to summarize writing. Without a RapidAPI key, search_books, search_papers and "
+        "summarize_text allow a few free tries a day; everything else needs a key."
     ),
-    version="1.3.0",
+    version="1.4.0",
     website_url="https://rapidapi.com/RecipeScraperPro/api/public-domain-book-finder",
     icons=[Icon(src="https://document-apis.onrender.com/icon.png", mime_type="image/png", sizes=["256x256"])],
 )
@@ -62,9 +76,10 @@ def api_key(headers) -> str | None:
 
 async def _call(ctx: Context, host: str, method: str, path: str,
                 params: dict | None = None, body: dict | None = None) -> dict[str, Any]:
-    key = api_key(ctx.headers or {})
+    headers = ctx.headers or {}
+    key = api_key(headers)
     if not key:
-        raise ToolError(SIGNUP_HELP)
+        return await _call_free(host, path, params, body, headers)
     clean_params = {k: v for k, v in (params or {}).items() if v is not None}
     try:
         async with httpx.AsyncClient(timeout=60) as http:
@@ -81,12 +96,25 @@ async def _call(ctx: Context, host: str, method: str, path: str,
         data = {"error": r.text[:500]}
     if r.status_code >= 400:
         if r.status_code in (401, 403) and "subscribed" in r.text.lower():
-            raise ToolError(NOT_SUBSCRIBED)
+            raise ToolError(f"{NOT_SUBSCRIBED} Plans and prices: {pricing_url(host)}")
         if r.status_code == 429:
             raise ToolError(PLAN_LIMIT)
         detail = data.get("detail") or data.get("error") or data.get("message") or data
         raise ToolError(f"Error {r.status_code}: {detail}")
     return data
+
+
+async def _call_free(host: str, path: str, params: dict | None, body: dict | None, headers) -> dict[str, Any]:
+    """No key: answer from the free daily allowance, or say how to get a key."""
+    try:
+        result, left = await free_tier.serve(path, params, body, headers)
+    except free_tier.NotFree as e:
+        raise ToolError(signup_help(host, str(e)))
+    except HTTPException as e:
+        raise ToolError(f"Error {e.status_code}: {e.detail}")
+    usage_log.mark_free()
+    note = {"left_today": left, "for_more": pricing_url(host)}
+    return {**result, "free_tier": note}
 
 
 # Every tool only reads: nothing is created, changed or deleted. They reach outside
